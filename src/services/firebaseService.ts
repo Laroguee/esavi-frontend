@@ -544,12 +544,17 @@ export async function obtenerExpedienteCompleto(id_caso: string) {
   }
 }
 
-export async function listarNotificaciones(rol: string, _email: string) {
+export async function listarNotificaciones(rol: string, email: string) {
   try {
-    // Para simplificar, obtenemos todas y luego filtramos, o hacemos query si el índice lo permite
     const q = query(collection(db, 'notificaciones'), where('rol_destino', '==', rol));
     const querySnapshot = await getDocs(q);
-    const notifs = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    const emailClean = (email || '').trim().toLowerCase();
+    const notifs = querySnapshot.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .filter((n: any) => {
+        if (!n.email_destino || !String(n.email_destino).trim()) return true;
+        return String(n.email_destino).trim().toLowerCase() === emailClean;
+      });
     return { success: true, data: notifs };
   } catch (error: any) {
     return { success: false, error: error.message };
@@ -558,11 +563,16 @@ export async function listarNotificaciones(rol: string, _email: string) {
 
 export async function crearNotificacion(item: any) {
   try {
-    item.fecha = new Date().toISOString();
-    item.leido = false;
+    const nowIso = new Date().toISOString();
+    const payload = {
+      ...item,
+      fecha: nowIso,
+      fecha_creacion: item.fecha_creacion || nowIso,
+      leido: false
+    };
     const notifId = `NOTIF-${Date.now()}`;
     const docId = item.id_caso ? `${item.id_caso}_${notifId}` : notifId;
-    await setDoc(doc(db, 'notificaciones', docId), item);
+    await setDoc(doc(db, 'notificaciones', docId), payload);
     return { success: true };
   } catch (error: any) {
     return { success: false, error: error.message };

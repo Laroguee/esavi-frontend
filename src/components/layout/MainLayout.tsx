@@ -63,7 +63,7 @@ export default function MainLayout() {
   });
 
   // Se extrae la función logout del store global
-  const { currentRole, userName, logout, setRole } = useAuthStore();
+  const { currentRole, userSubRoleSRS, userName, logout, setRole } = useAuthStore();
 
   // Función para manejar el Cierre de Sesión
   const handleLogout = useCallback(() => {
@@ -86,15 +86,19 @@ export default function MainLayout() {
   const { setEstablecimientos } = useCatalogStore();
 
   useEffect(() => {
-    // Cargar catálogos al iniciar sesión
-    listarEstablecimientos().then(res => {
-      if(res.success && res.data) {
+    let active = true;
+    async function inicializarContexto() {
+      // Garantizar carga previa del catálogo SNIS antes de filtrar casos por macro-institución
+      const res = await listarEstablecimientos();
+      if (active && res.success && res.data) {
         setEstablecimientos(res.data as any);
       }
-    });
-
-    // Cargar casos y notificaciones de Google Sheets
-    cargarDatosBackend();
+      if (active) {
+        await cargarDatosBackend();
+      }
+    }
+    inicializarContexto();
+    return () => { active = false; };
   }, [setEstablecimientos, cargarDatosBackend, currentRole]);
 
   // --- ESTADOS PARA EL MENÚ DE NOTIFICACIONES ---
@@ -148,6 +152,7 @@ export default function MainLayout() {
             <Box sx={{ display: { xs: 'none', sm: 'flex' }, alignItems: 'center', gap: 1, mr: 1, ml: 1 }}>
               <Typography variant="body2" sx={{ color: 'white', fontWeight: 'bold' }}>
                 Hola, {userName || 'Usuario'}
+                {currentRole === 'SECRETARIADO' && userSubRoleSRS ? ` (${userSubRoleSRS})` : ''}
               </Typography>
             </Box>
 

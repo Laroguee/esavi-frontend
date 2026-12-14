@@ -32,6 +32,26 @@ import { VoiceTextField } from '../../../components/common/VoiceTextField';
 import MicIcon from '@mui/icons-material/Mic';
 import Chip from '@mui/material/Chip';
 
+export function normalizarLugarVacunacion(valor?: string): string {
+  const clean = String(valor || '').trim();
+  if (!clean) return '';
+  const map: Record<string, string> = {
+    Intramural: 'Intramural',
+    'Extramuros Movil': 'Extramural Movil',
+    'Extramural Movil': 'Extramural Movil',
+    'Extramural Semi': 'Extramural Fijo',
+    'Extramural Fijo': 'Extramural Fijo',
+    'Extramural Campana': 'Campana',
+    'Extramural Seguimiento': 'Campana',
+    'Extramural Intensificado': 'Campana',
+    Campana: 'Campana',
+    Control: 'Respuesta Brote',
+    'Respuesta Brote': 'Respuesta Brote',
+    Otro: 'Otro',
+  };
+  return map[clean] || 'Otro';
+}
+
 // =======================================================
 // ESQUEMA ESTRICTO DE ZOD (Evaluación Clínica)
 // =======================================================
@@ -66,6 +86,8 @@ const anexoVIISchema = z.object({
   obs_hosp30Dias: z.string().optional(),
   antFamiliares: z.string().optional(),
   obs_antFamiliares: z.string().optional(),
+  antecedentesMadre: z.string().optional(),
+  obs_antecedentesMadre: z.string().optional(),
   embarazada: z.string().optional(),
   
   semGestacion: z.string().optional().refine((val) => {
@@ -145,7 +167,7 @@ const TAB_FIELD_MAP_VII: Record<number, string[]> = {
     'fechaMuerte', 'horaMuerte', 'seRealizoAutopsia', 'fechaPrevistaAutopsia', 'razonNoAutopsia', 'razonNoAutopsiaOtro', 'datosNecropsia'
   ],
   1: [
-    'hosp30Dias', 'obs_hosp30Dias', 'antFamiliares', 'obs_antFamiliares',
+    'hosp30Dias', 'obs_hosp30Dias', 'antFamiliares', 'obs_antFamiliares', 'antecedentesMadre', 'obs_antecedentesMadre',
     'embarazada', 'semGestacion', 'metGestacion', 'metGestacionOtro', 'factorRiesgoObs', 'exp_factorRiesgoObs',
     'parto', 'nacimiento', 'pesoNacer', 'desenlaceEmbarazo', 'afeccionRecienNacido', 'amamantando'
   ],
@@ -166,6 +188,7 @@ const FIELD_LABELS_VII: Record<string, string> = {
   diagnosticoFinal: 'Diagnóstico Final',
   estadoPaciente: 'Estado del Paciente',
   hosp30Dias: 'Hospitalización previa',
+  antecedentesMadre: 'Antecedentes médicos de la madre',
   embarazada: 'Condición de Embarazo'
 };
 
@@ -228,7 +251,7 @@ export default function AnexoVII_Clinico() {
       eq_epi_nombre: '', eq_epi_cargo: '', eq_epi_correo: '', eq_epi_tel: '',
       fechaHospitalizacion: '', fechaInicioInvestigacion: '', estadoPaciente: '', 
       fechaMuerte: '', horaMuerte: '', seRealizoAutopsia: '', fechaPrevistaAutopsia: '', razonNoAutopsia: '', razonNoAutopsiaOtro: '', datosNecropsia: '',
-      hosp30Dias: '', obs_hosp30Dias: '', antFamiliares: '', obs_antFamiliares: '',
+      hosp30Dias: '', obs_hosp30Dias: '', antFamiliares: '', obs_antFamiliares: '', antecedentesMadre: '', obs_antecedentesMadre: '',
       embarazada: '', semGestacion: '', metGestacion: '', metGestacionOtro: '', factorRiesgoObs: '', exp_factorRiesgoObs: '', parto: '', nacimiento: '', pesoNacer: '', desenlaceEmbarazo: '', afeccionRecienNacido: '', amamantando: '',
       recibioAtencionMedica: '', fuenteC_examen: false, fuenteC_docs: false, fuenteC_autopsia: false, fuenteC_otro: '', institucionDiferente: '', instInicial: '', medicoInicial: '', contactoInicial: '', instDefinitiva: '', medicoDefinitivo: '', contactoDefinitivo: '', contactoConoceDetalles: '',
       sospechaMaltrato: '', exp_sospechaMaltrato: '', violenciaIntrafamiliar: '', exp_violenciaIntrafamiliar: '', otrosAntSociales: '', familiarContacto: '', signosCronologicos: '', resumenParaclinico: '', diagnosticoFinal: ''
@@ -389,6 +412,15 @@ export default function AnexoVII_Clinico() {
              } catch (e) {
                 console.warn("No se pudo autocompletar la institución inicial:", e);
              }
+          }
+
+          if (finalValues.lugarVacunacion) {
+            const rawLugar = String(finalValues.lugarVacunacion).trim();
+            const normalizedLugar = normalizarLugarVacunacion(rawLugar);
+            finalValues.lugarVacunacion = normalizedLugar;
+            if (normalizedLugar === 'Otro' && rawLugar !== 'Otro' && !finalValues.lugarVacunacionOtro) {
+              finalValues.lugarVacunacionOtro = rawLugar;
+            }
           }
 
           if (Object.keys(finalValues).length > 0) {
@@ -637,13 +669,11 @@ export default function AnexoVII_Clinico() {
                 <Typography variant="body2" gutterBottom sx={{ fontWeight: 'bold' }}>Lugar de Vacunación</Typography>
                 <Controller name="lugarVacunacion" control={control} render={({ field, fieldState }) => (
                   <TextField {...field} select fullWidth size="small" error={!!fieldState.error} helperText={fieldState.error?.message}>
-                    <MenuItem value="Intramural">Intramural – Puesto fijo en establecimiento de salud</MenuItem>
-                    <MenuItem value="Extramuros Movil">Extramuros – puesto Móvil</MenuItem>
-                    <MenuItem value="Extramural Semi">Extramural – semi móvil</MenuItem>
-                    <MenuItem value="Extramural Campana">Extramural – campaña</MenuItem>
-                    <MenuItem value="Extramural Seguimiento">Extramural – Campaña de Seguimiento</MenuItem>
-                    <MenuItem value="Extramural Intensificado">Extramural – Intensificado</MenuItem>
-                    <MenuItem value="Control">Medidas de Control</MenuItem>
+                    <MenuItem value="Intramural">Intramural – Establecimiento de salud</MenuItem>
+                    <MenuItem value="Extramural Movil">Extramural móvil</MenuItem>
+                    <MenuItem value="Extramural Fijo">Extramural fijo</MenuItem>
+                    <MenuItem value="Campana">Campaña de vacunación</MenuItem>
+                    <MenuItem value="Respuesta Brote">Vacunación durante respuesta a brote o medida de control</MenuItem>
                     <MenuItem value="Otro">Otro ¿Cuál?</MenuItem>
                   </TextField>
                 )}/>
@@ -814,6 +844,21 @@ export default function AnexoVII_Clinico() {
               <Grid size={{ xs: 12, md: 8 }}>
                 <Typography variant="body2" gutterBottom sx={{ fontWeight: 'bold' }}>Observaciones</Typography>
                 <Controller name="obs_antFamiliares" control={control} render={({ field, fieldState }) => (
+                  <VoiceTextField {...field} fullWidth size="small" error={!!fieldState.error} helperText={fieldState.error?.message} />
+                )} />
+              </Grid>
+
+              <Grid size={{ xs: 12, md: 4 }}>
+                <Typography variant="body2" gutterBottom sx={{ fontWeight: 'bold' }}>Antecedentes médicos de la madre</Typography>
+                <Controller name="antecedentesMadre" control={control} render={({ field, fieldState }) => (
+                  <TextField {...field} select fullWidth size="small" error={!!fieldState.error} helperText={fieldState.error?.message}>
+                    <MenuItem value="SI">SI</MenuItem><MenuItem value="NO">NO</MenuItem><MenuItem value="NO SABE">NO SABE</MenuItem>
+                  </TextField>
+                )}/>
+              </Grid>
+              <Grid size={{ xs: 12, md: 8 }}>
+                <Typography variant="body2" gutterBottom sx={{ fontWeight: 'bold' }}>Observaciones (antecedentes de la madre)</Typography>
+                <Controller name="obs_antecedentesMadre" control={control} render={({ field, fieldState }) => (
                   <VoiceTextField {...field} fullWidth size="small" error={!!fieldState.error} helperText={fieldState.error?.message} />
                 )} />
               </Grid>

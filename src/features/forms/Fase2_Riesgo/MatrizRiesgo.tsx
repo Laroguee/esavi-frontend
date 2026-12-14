@@ -1,8 +1,8 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { useForm, Controller } from 'react-hook-form';
-import { 
-  Box, Paper, Typography, TextField, MenuItem, Button, Alert, 
-  Backdrop, CircularProgress, Grid, Divider, CircularProgress as CircularGauge 
+import {
+  Box, Paper, Typography, TextField, MenuItem, Button, Alert, Chip,
+  Backdrop, CircularProgress, Grid, Divider, CircularProgress as CircularGauge
 } from '@mui/material';
 import CalculateIcon from '@mui/icons-material/Calculate';
 import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
@@ -17,28 +17,15 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useCasesStore } from '../../../store/useCasesStore';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { guardarEnSheets, registrarLog, crearNotificacion, obtenerExpediente } from '../../../services/firebaseService';
-
-// --- TYPES & CONSTANTS ---
-type RiskLevelKey = 'noRisk' | 'low' | 'moderate' | 'high' | 'critical';
-
-interface Option {
-  value: number;
-  label: string;
-}
-
-interface RiskFactorDefinition {
-  id: string; 
-  label: string;
-  options: Option[];
-}
-
-interface RiskLevelConfig {
-  level: string;
-  response: string;
-  etiquetaHistorica: string;
-  colorMui: 'success' | 'warning' | 'error' | 'info';
-  nivelRespuestaHistorico: string;
-}
+import {
+  MATRIZ_VERSION_ACTUAL,
+  getMatrizConfig,
+  detectarVersionMatriz,
+  calcularPuntajeMatriz,
+  clasificarRiesgoMatriz,
+  type MatrizVersion,
+  type RiskFactorDefinition,
+} from '../../../config/matrizRiesgoConfig';
 
 const INITIAL_STATE = {
   fechaReunionEvaluacion: new Date().toISOString().split('T')[0],
@@ -54,135 +41,6 @@ const INITIAL_STATE = {
   grupos_riesgo: -1, just_grupos_riesgo: '',
 };
 
-const RISK_LEVELS: Record<RiskLevelKey, RiskLevelConfig> = {
-  noRisk: {
-    level: "Sin Riesgo",
-    response: "No se requiere acción específica. Monitoreo de rutina.",
-    etiquetaHistorica: 'RIESGO BAJO', colorMui: 'success', nivelRespuestaHistorico: 'LOCAL'
-  },
-  low: {
-    level: "Nivel I – Bajo",
-    response: "Gestión local / institucional.",
-    etiquetaHistorica: 'RIESGO BAJO', colorMui: 'success', nivelRespuestaHistorico: 'LOCAL'
-  },
-  moderate: {
-    level: "Nivel II – Moderado",
-    response: "Apoyo técnico subnacional (departamental/distrital).",
-    etiquetaHistorica: 'RIESGO MODERADO', colorMui: 'warning', nivelRespuestaHistorico: 'DEPARTAMENTAL'
-  },
-  high: {
-    level: "Nivel III – Alto",
-    response: "Análisis nacional (INS/MSPS/INVIMA).",
-    etiquetaHistorica: 'RIESGO ALTO', colorMui: 'warning', nivelRespuestaHistorico: 'REGIONAL'
-  },
-  critical: {
-    level: "Nivel IV – Muy alto / crítico",
-    response: "Respuesta interinstitucional ampliada (Fondo Rotatorio, fabricante).",
-    etiquetaHistorica: 'RIESGO CRÍTICO', colorMui: 'error', nivelRespuestaHistorico: 'NACIONAL'
-  }
-};
-
-const QUESTIONS_CAPACITY: RiskFactorDefinition[] = [
-  {
-    id: 'capacidad_respuesta', label: 'Evalúe la capacidad de respuesta local ante el evento',
-    options: [
-      { value: 0, label: 'El municipio o nivel local cuenta con profesionales con entrenamiento en investigación.' },
-      { value: 100, label: 'El municipio no cuenta con capacidad, pero el departamento sí.' },
-      { value: 250, label: 'El departamento no cuenta con capacidad, pero el nivel central sí.' },
-      { value: 500, label: 'El nivel central no tiene capacidad o recursos limitados.' },
-    ]
-  }
-];
-
-const QUESTIONS_THREAT: RiskFactorDefinition[] = [
-  {
-    id: 'gravedad', label: 'Gravedad del ESAVI',
-    options: [
-      { value: 0, label: 'No grave' },
-      { value: 5, label: 'Hospitalización o prolongación de estancia hospitalaria' },
-      { value: 15, label: 'Malformación congénita o discapacidad permanente o significativa' },
-      { value: 100, label: 'Riesgo inminente de muerte, muerte, aborto o muerte fetal' },
-    ]
-  },
-  {
-    id: 'conglomerado', label: 'Conglomerado de ESAVI',
-    options: [
-      { value: 0, label: 'Solo un caso reportado o eventos sin similitud temporal/clínica' },
-      { value: 5, label: 'Dos casos similares, sin coincidencia de lote/lugar' },
-      { value: 15, label: 'Dos o más casos con nexo común, sin confirmación nacional' },
-      { value: 100, label: 'Múltiples casos confirmados con nexo (lote, fabricante, distribución)' },
-    ]
-  },
-  {
-    id: 'senal', label: 'Asociado a señal de seguridad cuantitativa',
-    options: [
-      { value: 0, label: 'Sin señal' },
-      { value: 5, label: 'Señal en evaluación' },
-      { value: 15, label: 'Señal confirmada nacionalmente' },
-      { value: 100, label: 'Señal confirmada internacionalmente (OPS/OMS/EMA/FDA)' },
-    ]
-  },
-  {
-    id: 'vacuna', label: 'Nuevas vacunas / cambios de formulación',
-    options: [
-      { value: 0, label: 'Vacuna establecida en el esquema regular (>2 años)' },
-      { value: 5, label: 'Vacuna introducida hace >6 meses y <2 años' },
-      { value: 15, label: 'Introducida ≤6 meses o cambio de presentación' },
-      { value: 100, label: 'Introducción reciente/campaña masiva o uso en emergencia' },
-    ]
-  }
-];
-
-const QUESTIONS_VULNERABILITY: RiskFactorDefinition[] = [
-  {
-    id: 'error', label: 'Error programático que genere un EAPV',
-    options: [
-      { value: 0, label: 'No hay evidencia de fallas en cadena de frío, preparación o administración' },
-      { value: 5, label: 'Un evento aislado con posible error humano' },
-      { value: 15, label: 'Prácticas inadecuadas confirmadas en servicio' },
-      { value: 100, label: 'Falla confirmada que afecta a múltiples usuarios' },
-    ]
-  },
-  {
-    id: 'impacto', label: 'Impacto mediático / político / social',
-    options: [
-      { value: 0, label: 'Sin impacto mediático o gestionado localmente' },
-      { value: 5, label: 'Reporte en medios locales o redes sociales con potencial de difusión' },
-      { value: 15, label: 'Reporte en medios de alcance departamental' },
-      { value: 100, label: 'Crisis mediática nacional o desinformación masiva' },
-    ]
-  },
-  {
-    id: 'calidad_biologico', label: 'Sospecha de desviación de calidad del biológico',
-    options: [
-      { value: 0, label: 'Sin sospecha de desviación de calidad' },
-      { value: 5, label: 'Sospecha basada en apariencia sin confirmación' },
-      { value: 15, label: 'Sospecha confirmada que afecta dosis limitadas' },
-      { value: 100, label: 'Alerta confirmada (INVIMA/fabricante) de un lote completo' },
-    ]
-  }
-];
-
-const QUESTIONS_EXPOSURE: RiskFactorDefinition[] = [
-  {
-    id: 'grupos_especiales', label: 'Grupos especiales (neonatos, gestantes, ≥60 años)',
-    options: [
-      { value: 0, label: 'Ninguna población especial' },
-      { value: 5, label: 'Un caso en un grupo especial afectado' },
-      { value: 15, label: 'Dos o más casos en grupos especiales' },
-      { value: 100, label: 'Tasa inusualmente elevada en poblaciones especiales' },
-    ]
-  },
-  {
-    id: 'grupos_riesgo', label: 'Grupos de mayor riesgo/precaución',
-    options: [
-      { value: 0, label: 'Sin condiciones de precaución' },
-      { value: 15, label: 'Error programático por omisión de contraindicación (no fatal)' },
-      { value: 100, label: 'Error programático por omisión de contraindicación (fatal)' },
-    ]
-  }
-];
-
 export default function MatrizRiesgo() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -195,6 +53,9 @@ export default function MatrizRiesgo() {
   const componentRef = useRef<HTMLDivElement>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [matrizVersion, setMatrizVersion] = useState<MatrizVersion>(MATRIZ_VERSION_ACTUAL);
+
+  const activeConfig = useMemo(() => getMatrizConfig(matrizVersion), [matrizVersion]);
 
   const { control, watch, handleSubmit, reset, formState: { errors } } = useForm({
     defaultValues: INITIAL_STATE
@@ -205,6 +66,9 @@ export default function MatrizRiesgo() {
       setIsLoading(true);
       obtenerExpediente(id).then(exp => {
         if (exp.success && exp.data && exp.data.matriz) {
+          const versionDetectada = detectarVersionMatriz(exp.data.matriz);
+          setMatrizVersion(versionDetectada);
+
           // FirebaseService ya extrae y parsea datos_formulario_json en exp.data.matriz
           let loadedData: any = { ...exp.data.matriz };
           if (!loadedData.fechaReunionEvaluacion && exp.data.matriz.fecha_reunion) {
@@ -270,7 +134,7 @@ export default function MatrizRiesgo() {
 
           const datosCasteados = { ...INITIAL_STATE, ...loadedData };
           Object.keys(datosCasteados).forEach(k => {
-            if (k !== 'fechaReunionEvaluacion' && !k.startsWith('just_')) {
+            if (k !== 'fechaReunionEvaluacion' && k !== 'version_matriz' && !k.startsWith('just_')) {
               const val = Number(datosCasteados[k]);
               datosCasteados[k] = isNaN(val) ? -1 : val;
             }
@@ -286,29 +150,13 @@ export default function MatrizRiesgo() {
 
   const valores = watch();
 
-  const totalScore = useMemo(() => {
-    const keys = [
-      'capacidad_respuesta', 'gravedad', 'conglomerado', 'senal', 'vacuna',
-      'error', 'impacto', 'calidad_biologico', 'grupos_especiales', 'grupos_riesgo'
-    ];
-    let sum = 0;
-    for (let k of keys) {
-      const val = Number(valores[k as keyof typeof valores]);
-      if (!isNaN(val) && val > -1) {
-        sum += val;
-      }
-    }
-    return sum;
-  }, [valores]);
+  const totalScore = useMemo(() => calcularPuntajeMatriz(valores), [valores]);
 
-  const riskConfig = useMemo(() => {
-    let key: RiskLevelKey = 'noRisk';
-    if (totalScore >= 500) key = 'critical';
-    else if (totalScore >= 250) key = 'high';
-    else if (totalScore >= 100) key = 'moderate';
-    else if (totalScore >= 10) key = 'low';
-    return RISK_LEVELS[key];
-  }, [totalScore]);
+  const riskResult = useMemo(
+    () => clasificarRiesgoMatriz(totalScore, matrizVersion),
+    [totalScore, matrizVersion]
+  );
+  const riskConfig = riskResult.config;
 
   const onSubmit = async (data: any) => {
     if (!data.fechaReunionEvaluacion) {
@@ -318,7 +166,12 @@ export default function MatrizRiesgo() {
 
     if (id) {
       setIsSubmitting(true);
-      
+
+      const dataConVersion = {
+        ...data,
+        version_matriz: matrizVersion,
+      };
+
       const payloadMatriz = {
         tabla: 'MATRIZ_RIESGO',
         datos: {
@@ -327,14 +180,15 @@ export default function MatrizRiesgo() {
           fecha_reunion: data.fechaReunionEvaluacion,
           puntaje_compuesto: totalScore,
           nivel_riesgo_final: riskConfig.etiquetaHistorica,
-          datos_formulario_json: JSON.stringify(data)
+          version_matriz: matrizVersion,
+          datos_formulario_json: JSON.stringify(dataConVersion)
         }
       };
 
       if (import.meta.env.VITE_USE_API === 'true') {
         try {
           await guardarEnSheets('MATRIZ_RIESGO', payloadMatriz.datos);
-          const msg = `Reunión de evaluación realizada el ${data.fechaReunionEvaluacion}. Nivel de riesgo: ${riskConfig.etiquetaHistorica} (${riskConfig.level}).`;
+          const msg = `Reunión de evaluación (${activeConfig.labelVersion}) realizada el ${data.fechaReunionEvaluacion}. Nivel de riesgo: ${riskConfig.etiquetaHistorica} (${riskConfig.level}, ${totalScore}/${activeConfig.maxScore} pts).`;
           await registrarLog(id, userEmail || 'desconocido', msg);
 
           await crearNotificacion({
@@ -351,7 +205,7 @@ export default function MatrizRiesgo() {
         }
       }
 
-      const msg = `Reunión de evaluación realizada el ${data.fechaReunionEvaluacion}. Nivel de riesgo: ${riskConfig.etiquetaHistorica} (Puntaje Total: ${totalScore}). El caso ha sido oficializado y asignado a ERR.`;
+      const msg = `Reunión de evaluación realizada el ${data.fechaReunionEvaluacion} (${activeConfig.labelVersion}). Nivel de riesgo: ${riskConfig.etiquetaHistorica} (Puntaje: ${totalScore}/${activeConfig.maxScore}). El caso ha sido oficializado y asignado a ERR.`;
       
       avanzarCaso(id, 'ASIGNADO_A_ERR', 'Fase 3: Asignación ERR', msg, riskConfig.etiquetaHistorica);
       
@@ -369,6 +223,7 @@ export default function MatrizRiesgo() {
   });
 
   const handleReset = () => {
+    setMatrizVersion(MATRIZ_VERSION_ACTUAL);
     reset(INITIAL_STATE);
   };
 
@@ -398,6 +253,13 @@ export default function MatrizRiesgo() {
         <Box sx={{ color: color, mr: 2, display: 'flex' }}>{icon}</Box>
         <Typography variant="h6" sx={{ fontWeight: 'bold', color: color }}>{title}</Typography>
       </Box>
+      {matrizVersion === 'v1' && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          Esta evaluación fue registrada con la escala histórica <strong>v1</strong> (máx. {activeConfig.maxScore} pts). Se conservan su puntaje y clasificación originales sin recalcular.
+          {!isViewMode && ' Si necesita re-evaluar con la escala Base 100 vigente (v2), use el botón "Reiniciar".'}
+        </Alert>
+      )}
+
       <Grid container spacing={4}>
         {questions.map((q) => (
           <Grid size={{ xs: 12, md: 6 }} key={q.id}>
@@ -452,9 +314,17 @@ export default function MatrizRiesgo() {
       {/* BARRA SUPERIOR FLOTANTE */}
       <Paper elevation={4} sx={{ p: 2, mb: 3, position: 'sticky', top: 64, zIndex: 100, borderBottom: '4px solid', borderColor: 'secondary.main', borderRadius: 2 }}>
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', xl: 'row' }, justifyContent: 'space-between', alignItems: { xs: 'center', xl: 'center' }, gap: 2, mb: 2 }}>
-          <Typography variant="h5" color="primary" sx={{ fontWeight: 'bold', textAlign: { xs: 'center', xl: 'left' } }}>
-            Matriz de Riesgo ESAVI Avanzada <Typography component="span" variant="subtitle1" color="text.secondary">(Llenado por: ESAVI Institucional)</Typography>
-          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, justifyContent: { xs: 'center', xl: 'flex-start' } }}>
+            <Typography variant="h5" color="primary" sx={{ fontWeight: 'bold', textAlign: { xs: 'center', xl: 'left' } }}>
+              Matriz de Riesgo ESAVI Avanzada <Typography component="span" variant="subtitle1" color="text.secondary">(Llenado por: ESAVI Institucional)</Typography>
+            </Typography>
+            <Chip
+              size="small"
+              color={matrizVersion === 'v2_pesos_ajustados' ? 'primary' : 'default'}
+              variant={matrizVersion === 'v2_pesos_ajustados' ? 'filled' : 'outlined'}
+              label={activeConfig.labelVersion}
+            />
+          </Box>
           <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, alignItems: 'center', gap: 2 }}>
             <Box sx={{ display: 'flex', gap: 1, width: { xs: '100%', md: 'auto' } }}>
               <Button variant="outlined" onClick={() => navigate(-1)} disabled={isSubmitting} fullWidth>{isViewMode ? 'Volver' : 'Cancelar'}</Button>
@@ -472,6 +342,13 @@ export default function MatrizRiesgo() {
           </Box>
         </Box>
       </Paper>
+
+      {matrizVersion === 'v1' && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          Esta evaluación fue registrada con la escala histórica <strong>v1</strong> (máx. {activeConfig.maxScore} pts). Se conservan su puntaje y clasificación originales sin recalcular.
+          {!isViewMode && ' Si necesita re-evaluar con la escala Base 100 vigente (v2), use el botón "Reiniciar".'}
+        </Alert>
+      )}
 
       <Grid container spacing={4}>
         <Grid size={{ xs: 12, lg: 8 }}>
@@ -496,10 +373,10 @@ export default function MatrizRiesgo() {
             />
           </Paper>
 
-          {renderSection("1. Amenaza", <WarningAmberIcon fontSize="large" />, QUESTIONS_THREAT, "#0284c7")}
-          {renderSection("2. Vulnerabilidad", <ShieldIcon fontSize="large" />, QUESTIONS_VULNERABILITY, "#059669")}
-          {renderSection("3. Exposición / Población", <GroupIcon fontSize="large" />, QUESTIONS_EXPOSURE, "#6d28d9")}
-          {renderSection("4. Capacidad de Respuesta", <HealthAndSafetyIcon fontSize="large" />, QUESTIONS_CAPACITY, "#4338ca")}
+          {renderSection("1. Amenaza", <WarningAmberIcon fontSize="large" />, activeConfig.questionsThreat, "#0284c7")}
+          {renderSection("2. Vulnerabilidad", <ShieldIcon fontSize="large" />, activeConfig.questionsVulnerability, "#059669")}
+          {renderSection("3. Exposición / Población", <GroupIcon fontSize="large" />, activeConfig.questionsExposure, "#6d28d9")}
+          {renderSection("4. Capacidad de Respuesta", <HealthAndSafetyIcon fontSize="large" />, activeConfig.questionsCapacity, "#4338ca")}
 
         </Grid>
 
@@ -514,16 +391,18 @@ export default function MatrizRiesgo() {
               <Box sx={{ p: 4, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                 <Box sx={{ position: 'relative', display: 'inline-flex', mb: 2 }}>
                   <CircularGauge variant="determinate" value={100} size={160} thickness={4} sx={{ color: '#e0e0e0' }} />
-                  <CircularGauge 
-                    variant="determinate" 
-                    value={Math.min((totalScore / 800) * 100, 100)} 
-                    size={160} 
-                    thickness={4} 
+                  <CircularGauge
+                    variant="determinate"
+                    value={Math.min((totalScore / activeConfig.gaugeMax) * 100, 100)}
+                    size={160}
+                    thickness={4}
                     color={riskConfig.colorMui}
-                    sx={{ position: 'absolute', left: 0 }} 
+                    sx={{ position: 'absolute', left: 0 }}
                   />
                   <Box sx={{ top: 0, left: 0, bottom: 0, right: 0, position: 'absolute', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column' }}>
-                    <Typography variant="caption" color="text.secondary">Puntaje</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {matrizVersion === 'v2_pesos_ajustados' ? `Puntaje / ${activeConfig.maxScore}` : 'Puntaje (v1)'}
+                    </Typography>
                     <Typography variant="h4" component="div" color="text.primary" sx={{ fontWeight: 'bold' }}>
                       {totalScore}
                     </Typography>
@@ -556,18 +435,29 @@ export default function MatrizRiesgo() {
               </Box>
 
               {/* BOTÓN CONDICIONAL SITREP */}
-              {totalScore >= 250 && (
-                <Box sx={{ p: 2, bgcolor: '#fff5f5', borderTop: '1px solid #ffebee' }}>
-                  <Button 
-                    variant="contained" 
-                    color="error" 
-                    startIcon={<PictureAsPdfIcon />} 
+              {riskResult.requiereSitRep && (
+                <Box sx={{ p: 2, bgcolor: '#fff5f5', borderTop: '1px solid #ffebee', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                  <Button
+                    variant="contained"
+                    color="error"
+                    startIcon={<PictureAsPdfIcon />}
                     onClick={generarSitRepPDF}
                     fullWidth
                     sx={{ py: 1.5, fontWeight: 'bold' }}
                   >
-                    Descargar SitRep (PDF)
+                    Descargar Matriz (PDF)
                   </Button>
+                  {id && (
+                    <Button
+                      variant="outlined"
+                      color="error"
+                      onClick={() => navigate(`/sitrep/${id}`)}
+                      fullWidth
+                      sx={{ fontWeight: 'bold' }}
+                    >
+                      Abrir Reporte de Situación (SitRep)
+                    </Button>
+                  )}
                 </Box>
               )}
             </Paper>

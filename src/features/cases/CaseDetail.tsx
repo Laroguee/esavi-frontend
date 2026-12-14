@@ -19,6 +19,14 @@ import GestorEvidencias from '../cases/GestorEvidencias';
 import ControlCalidad from '../forms/Fase5_ControlCalidad/ControlCalidad';
 import EdicionFase1Modal from './EdicionFase1Modal';
 import ModalEquipoRegulatorio from './ModalEquipoRegulatorio';
+import ModalActivarFase1B from '../srs/ModalActivarFase1B';
+import InformeFase1B from '../srs/InformeFase1B';
+import ModalCierreDirecto from '../srs/ModalCierreDirecto';
+import CancelIcon from '@mui/icons-material/Cancel';
+import { getWorkflowMeta, esTurnoDelUsuario } from '../../config/workflowConfig';
+import { getPermisosSRS } from '../../utils/srsPermissions';
+import { calcularSLAsPOE } from '../../utils/slaCalculator';
+import type { FaseOrigenCierreDirecto } from '../../types/fases789';
 
 const fasesConfig = [
   { label: 'Fase 1: Notificación', rolResponsable: 'Notificador (Local / Inst.)' },
@@ -26,7 +34,10 @@ const fasesConfig = [
   { label: 'Fase 3: Asignación', rolResponsable: 'Equipo Coordinador (ESAVI Inst.)' },
   { label: 'Fase 4: Investigación', rolResponsable: 'Equipo ERR Campo' },
   { label: 'Fase 5: Control Calidad', rolResponsable: 'Equipo Coordinador (5.1) & Secretariado (5.2)' },
-  { label: 'Fase 6: Dictamen', rolResponsable: 'Comité de Expertos CNED' }
+  { label: 'Fase 6: Dictamen', rolResponsable: 'Comité Nacional CONAFAV' },
+  { label: 'Fase 7: Decisiones SRS', rolResponsable: 'Secretariado SRS / Jefatura UVS' },
+  { label: 'Fase 8: Seguimiento', rolResponsable: 'Referentes ESAVI' },
+  { label: 'Fase 9: Validación Cierre', rolResponsable: 'Secretariado Analista / Coordinador' },
 ];
 
 // El historial se lee ahora directamente desde el Store
@@ -78,10 +89,10 @@ function ReadOnlyField({ label, value }: { label: string, value: string }) {
 export default function CaseDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { currentRole, userEmail } = useAuthStore();
+  const { currentRole, userSubRoleSRS, userEmail } = useAuthStore();
 
   // --- CONEXIÓN AL STORE CENTRAL ---
-  const { casos, devolverCaso, agendarReunionStore, avanzarCaso, guardarNotasCaso, actualizarArchivosCasoStore } = useCasesStore();
+  const { casos, devolverCaso, agendarReunionStore, avanzarCaso, guardarNotasCaso, actualizarArchivosCasoStore, consolidarInvestigacionERRStore } = useCasesStore();
   const casoActual = casos.find(c => c.id === id);
 
   // --- ESTADOS PARA MODALES (Read-Only) ---
@@ -91,6 +102,7 @@ export default function CaseDetail() {
   const [openApertura, setOpenApertura] = useState(false);
   const [openDictamenModal, setOpenDictamenModal] = useState(false);
   const [openEquipoRegulatorio, setOpenEquipoRegulatorio] = useState(false);
+  const [openActivarFase1B, setOpenActivarFase1B] = useState(false);
 
   // --- ESTADOS PARA CHECKLISTS NORMATIVOS ---
 
@@ -107,6 +119,10 @@ export default function CaseDetail() {
   const [openAgendaModal, setOpenAgendaModal] = useState(false);
   const [openEnvioComitéeModal, setOpenEnvioComitéeModal] = useState(false);
   const [openAuditoria, setOpenAuditoria] = useState(false);
+  const [openConsolidacionModal, setOpenConsolidacionModal] = useState(false);
+  const [resumenConsolidacion, setResumenConsolidacion] = useState('');
+  const [consolidandoERR, setConsolidandoERR] = useState(false);
+  const [cierreDirectoFaseOrigen, setCierreDirectoFaseOrigen] = useState<FaseOrigenCierreDirecto | null>(null);
   const [nuevaReunion, setNuevaReunion] = useState<{
     tema: string;
     faseRelacionada: string;
@@ -206,15 +222,33 @@ export default function CaseDetail() {
   // LÃ“GICA DINÁMICA DEL STEPPER BASADO EN EL STORE
   // =====================================================================
   const getActiveStepIndex = (estado: string): number => {
+    if (
+      [
+        'CONSOLIDADO_ERR',
+        'EN_REVISION_INSTITUCIONAL',
+        'EN_REUNION_CIERRE_F5',
+        'PENDIENTE_ELEGIBILIDAD_SRS',
+        'DEVUELTO_A_INSTITUCIONAL',
+        'EN_REVISION_SECRETARIADO',
+        'APROBADO_PARA_COMITE',
+        'EN_EVALUACION_COMITE',
+        'DICTAMINADO',
+        'EN_TOMA_DECISIONES_SRS',
+        'EN_SEGUIMIENTO_ACCIONES',
+        'EN_VALIDACION_CIERRE',
+        'CIERRE_OBSERVADO',
+        'CERRADO_DICTAMINADO',
+        'CERRADO_DIRECTO',
+        'CERRADO',
+      ].includes(estado)
+    ) {
+      return getWorkflowMeta(estado).stepperIndex;
+    }
     if (estado === 'NUEVO' || estado === 'NOTIFICADO') return 0;
     if (estado === 'EN_EVALUACION') return 1;
-    if (casoActual?.anexoV_completado && casoActual?.anexoVI_completado && casoActual?.anexoVII_completado) return 4;
     if (casoActual?.notasPreFase4 || casoActual?.anexoIII_completado || casoActual?.anexoV_completado || casoActual?.anexoVI_completado || casoActual?.anexoVII_completado) return 3;
     if (estado === 'EN_ASIGNACION' || estado === 'ASIGNADO_A_ERR') return 2;
     if (['EN_INVESTIGACION', 'DEVUELTO_A_ERR'].includes(estado)) return 3;
-    if (['EN_REVISION_INSTITUCIONAL', 'DEVUELTO_A_INSTITUCIONAL', 'EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE'].includes(estado)) return 4;
-    if (['EN_EVALUACION_COMITE', 'DICTAMINADO'].includes(estado)) return 5;
-    if (['CERRADO_DICTAMINADO', 'CERRADO'].includes(estado)) return 6; // Finalizado
     return 0;
   };
   const faseActual = getActiveStepIndex(casoActual?.estadoFlujo || '');
@@ -269,10 +303,16 @@ export default function CaseDetail() {
   const isInmunoLocal = currentRole === 'INMUNO_LOCAL';
   const isEpidemioLocal = currentRole === 'EPIDEMIO_LOCAL';
   const isEsaviInstitucional = String(currentRole).toUpperCase() === 'ESAVI_INSTITUCIONAL';
-  const isSecretariado = String(currentRole).toUpperCase() === 'SECRETARIADO';
-  const isSecretariadoApoyo = isSecretariado && sameEmail(casoActual.equipoRegulatorio?.apoyo, userEmailClean);
-  const isSecretariadoAnalista = isSecretariado && sameEmail(casoActual.equipoRegulatorio?.analista, userEmailClean);
-  const isSecretariadoCoordinador = isSecretariado && (!casoActual.equipoRegulatorio || sameEmail(casoActual.equipoRegulatorio.coordinador, userEmailClean));
+  const srsPerms = getPermisosSRS({
+    role: currentRole,
+    subRoleSRS: userSubRoleSRS,
+    userEmail,
+    equipoRegulatorio: casoActual.equipoRegulatorio,
+  });
+  const isSecretariado = srsPerms.isSecretariado;
+  const isSecretariadoApoyo = srsPerms.isApoyo;
+  const isSecretariadoAnalista = srsPerms.isAnalista;
+  const isSecretariadoCoordinador = srsPerms.isCoordinador;
   const isComitée = String(currentRole).toUpperCase() === 'COMITE_EXTERNO';
   const isObserver = ['OBSERVADOR_EPIDEMIO', 'OBSERVADOR_INMUNO'].includes(currentRole as string);
 
@@ -339,13 +379,15 @@ export default function CaseDetail() {
   const guiaTurno = (() => {
     const estado = casoActual.estadoFlujo;
 
-    if (['DICTAMINADO', 'CERRADO_DICTAMINADO', 'CERRADO'].includes(estado)) {
+    if (['CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(estado)) {
       return {
         esMiTurno: false,
         esFinalizado: true,
-        rolResponsable: 'Comité Nacional de Expertos (CNED)',
-        titulo: 'Expediente Concluido y Dictaminado',
-        mensaje: 'Este caso ha culminado su proceso normativo y cuenta con el dictamen técnico vinculante de causalidad emitido.',
+        rolResponsable: 'CONAFAV / SRS',
+        titulo: estado === 'CERRADO_DIRECTO' ? 'Expediente Cerrado Directamente' : 'Expediente Concluido y Dictaminado',
+        mensaje: estado === 'CERRADO_DIRECTO'
+          ? `Este caso fue cerrado directamente con justificación documentada${casoActual.cierreDirecto?.motivo ? `: ${casoActual.cierreDirecto.motivo}` : '.'}`
+          : 'Este caso ha culminado su proceso normativo y cuenta con el cierre oficial del expediente.',
         siguientePaso: 'Consultar el Dictamen de Causalidad o el Informe Técnico de Autoridades.',
         accionTexto: casoActual.dictamenData ? 'Ver Dictamen' : undefined,
         accionFn: casoActual.dictamenData ? () => setOpenDictamenModal(true) : undefined,
@@ -469,18 +511,18 @@ export default function CaseDetail() {
       } else {
         const todosAnexosCompletos = casoActual.anexoIII_completado && casoActual.anexoV_completado && casoActual.anexoVI_completado && casoActual.anexoVII_completado;
         if (todosAnexosCompletos) {
-          const esMiTurno = isJefeAuditorAsignado;
+          const esLiderERR = !isAuditorOrObserver && (isEsaviLocal || isAssignedToVII);
           return {
-            esMiTurno,
+            esMiTurno: esLiderERR,
             esFinalizado: false,
-            rolResponsable: 'Equipo Coordinador Institucional (Fase 5.1)',
-            titulo: esMiTurno ? 'Tu Turno: Auditoría y Control de Calidad Institucional (Fase 5.1)' : 'En Espera: Control de Calidad Institucional',
-            mensaje: esMiTurno
-              ? 'Todos los anexos de campo han sido completados. Recuerde revisar que se hayan registrado las notas de cierre de campo (Fase 4) y evidencias adjuntas antes de aprobar el pase a Secretariado SRS.'
-              : 'Los anexos de campo están completos. Los referentes institucionales designados en Fase 3 están realizando la auditoría de calidad.',
-            siguientePaso: 'Hacer clic en "Auditoría Institucional" en la tarjeta de Fase 5.',
-            accionTexto: esMiTurno ? 'Auditoría Institucional' : undefined,
-            accionFn: esMiTurno ? () => setOpenAuditoria(true) : undefined,
+            rolResponsable: 'Líder ERR (ESAVI Local — Paso 15)',
+            titulo: esLiderERR ? 'Tu Turno: Consolidar Investigación ERR (Paso 15)' : 'En Espera: Consolidación ERR (Paso 15)',
+            mensaje: esLiderERR
+              ? 'Los anexos de campo (III, V, VI y VII) han sido completados. Consolide las evidencias y remita formalmente al Referente Institucional.'
+              : 'Los anexos de campo están completos. El Líder ERR (ESAVI Local) confirmará la consolidación (Paso 15) para pasar a Fase 5.1.',
+            siguientePaso: 'Confirmar "Consolidación ERR (Paso 15)" en la tarjeta de Fase 4.',
+            accionTexto: esLiderERR ? 'Consolidar ERR (Paso 15)' : undefined,
+            accionFn: esLiderERR ? () => setOpenConsolidacionModal(true) : undefined,
           };
         }
 
@@ -661,19 +703,51 @@ export default function CaseDetail() {
       };
     }
 
-    if (estado === 'EN_REVISION_INSTITUCIONAL') {
+    if (estado === 'CONSOLIDADO_ERR' || estado === 'EN_REVISION_INSTITUCIONAL') {
       const esMiTurno = isJefeAuditorAsignado;
       return {
         esMiTurno,
         esFinalizado: false,
         rolResponsable: 'Equipo Coordinador Institucional (Fase 5.1)',
-        titulo: esMiTurno ? 'Tu Turno: Auditoría y Control de Calidad Institucional (Fase 5.1)' : 'En Espera: Control de Calidad Institucional',
+        titulo: esMiTurno ? 'Tu Turno: Auditoría de los 3 Componentes (Fase 5.1)' : 'En Espera: Control de Calidad Institucional',
         mensaje: esMiTurno
-          ? 'Todos los anexos de campo han sido completados. Debe realizar la auditoría institucional y aprobar el expediente para su revisión por el Secretariado SRS.'
-          : 'Los anexos de campo están completos. Los referentes institucionales designados en Fase 3 están realizando la auditoría de calidad.',
+          ? 'El ERR consolidó las evidencias de campo (Paso 15). Evalúe y apruebe los Anexos V, VI y VII para habilitar la Reunión de Cierre de 7 puntos.'
+          : 'El ERR consolidó la investigación. Los referentes institucionales designados están auditando la calidad de los tres componentes.',
         siguientePaso: 'Hacer clic en "Auditoría Institucional" en la tarjeta de Fase 5.',
         accionTexto: esMiTurno ? 'Auditoría Institucional' : undefined,
         accionFn: esMiTurno ? () => setOpenAuditoria(true) : undefined,
+      };
+    }
+
+    if (estado === 'EN_REUNION_CIERRE_F5') {
+      const esMiTurno = isEsaviInstitucional;
+      return {
+        esMiTurno,
+        esFinalizado: false,
+        rolResponsable: 'Equipo Coordinador Institucional (Pasos 17–19)',
+        titulo: esMiTurno ? 'Tu Turno: Reunión de Cierre 7 Puntos y Anexo VIII' : 'En Espera: Reunión de Cierre de Investigación',
+        mensaje: esMiTurno
+          ? 'Los 3 anexos fueron aprobados. Ejecute la Reunión de Cierre de 7 puntos, genere Minuta, Línea de tiempo y Anexo VIII (con borrador IA) para remitir a SRS.'
+          : 'El Equipo Coordinador está realizando la Reunión de Cierre de 7 puntos y elaborando el Anexo VIII (Informe Técnico).',
+        siguientePaso: 'Abrir "Reunión de Cierre y Anexo VIII" en Fase 5.',
+        accionTexto: esMiTurno ? 'Reunión de Cierre (7 Puntos)' : undefined,
+        accionFn: esMiTurno ? () => navigate(`/reunion-cierre/${id}`) : undefined,
+      };
+    }
+
+    if (estado === 'PENDIENTE_ELEGIBILIDAD_SRS') {
+      const esMiTurno = isSecretariado && !isSecretariadoApoyo;
+      return {
+        esMiTurno,
+        esFinalizado: false,
+        rolResponsable: 'Secretariado SRS (Fase 1B — Elegibilidad)',
+        titulo: esMiTurno ? 'Tu Turno: Evaluación de Elegibilidad en Fase 1B' : 'En Espera: Elegibilidad SRS (Fase 1B)',
+        mensaje: esMiTurno
+          ? 'La Fase 5.1 y el Anexo VIII han sido completados. El Analista SRS debe dictaminar Elegibilidad (Sección 6 de Fase 1B) y el Coordinador otorgar VoBo para desbloquear Fase 5.2.'
+          : 'El expediente fue remitido a la SRS tras la Reunión de Cierre y se encuentra en evaluación de elegibilidad.',
+        siguientePaso: 'Abrir la pestaña "Fase 1B: Informe Interno SRS" y completar Sección 6 (Elegibilidad + VoBo).',
+        accionTexto: esMiTurno ? 'Ir a Elegibilidad (Fase 1B)' : undefined,
+        accionFn: esMiTurno ? () => setTabIndex(4) : undefined,
       };
     }
 
@@ -755,6 +829,75 @@ export default function CaseDetail() {
         siguientePaso: 'Aplicar el algoritmo de causalidad OMS y emitir el acta final.',
         accionTexto: esMiTurno ? 'Emitir Dictamen' : undefined,
         accionFn: esMiTurno ? () => navigate(`/dictamen/${id}`) : undefined,
+      };
+    }
+
+    if (estado === 'DICTAMINADO' || estado === 'EN_TOMA_DECISIONES_SRS') {
+      const esMiTurno = isSecretariado && !isSecretariadoApoyo;
+      return {
+        esMiTurno,
+        esFinalizado: false,
+        rolResponsable: 'Secretariado SRS (Fase 7)',
+        titulo: esMiTurno ? 'Tu Turno: Toma de Decisiones SRS y Oficio UVS (Fase 7)' : 'En Espera: Toma de Decisiones por SRS (Fase 7)',
+        mensaje: esMiTurno
+          ? 'El CONAFAV emitió su dictamen. Valide las medidas requeridas, imprima y suba el oficio firmado por Jefatura UVS, registre acuerdos con referentes y remita a Fase 8 (o ejecute Cierre Directo si no proceden medidas).'
+          : 'La SRS se encuentra emitiendo el oficio de decisiones post-CONAFAV.',
+        siguientePaso: 'Abrir "Toma de Decisiones SRS (Fase 7)" para gestionar el oficio y las acciones.',
+        accionTexto: esMiTurno ? 'Gestionar Fase 7 (Oficio SRS)' : undefined,
+        accionFn: esMiTurno ? () => navigate(`/toma-decisiones/${id}`) : undefined,
+      };
+    }
+
+    if (estado === 'EN_SEGUIMIENTO_ACCIONES' || estado === 'CIERRE_OBSERVADO') {
+      const esMiTurno = isEsaviInstitucional;
+      return {
+        esMiTurno,
+        esFinalizado: false,
+        rolResponsable: 'Referentes ESAVI Destinatarios (Fase 8)',
+        titulo:
+          estado === 'CIERRE_OBSERVADO'
+            ? (esMiTurno ? 'Tu Turno: Subsanar Cierre Observado (Fase 8)' : 'En Espera: Corrección de Cierre por Referente')
+            : (esMiTurno ? 'Tu Turno: Seguimiento al Caso (Fase 8)' : 'En Espera: Ejecución de Acciones por Referentes'),
+        mensaje:
+          estado === 'CIERRE_OBSERVADO'
+            ? 'La SRS observó el informe de cierre. Ingrese a Fase 8 para ampliar el detalle de las acciones observadas y reenviar a Validación.'
+            : 'Cargue informes de seguimiento por cada acción requerida en el oficio SRS y complete las acciones finales de cierre.',
+        siguientePaso: 'Abrir "Seguimiento de Acciones (Fase 8)".',
+        accionTexto: (esMiTurno || isSecretariado) ? 'Ir a Seguimiento (Fase 8)' : undefined,
+        accionFn: (esMiTurno || isSecretariado) ? () => navigate(`/seguimiento-acciones/${id}`) : undefined,
+      };
+    }
+
+    if (estado === 'EN_VALIDACION_CIERRE') {
+      const esMiTurno = isSecretariado && !isSecretariadoApoyo;
+      return {
+        esMiTurno,
+        esFinalizado: false,
+        rolResponsable: 'Secretariado Analista / Coordinador SRS (Fase 9)',
+        titulo: esMiTurno ? 'Tu Turno: Validación de Cierre SRS (Fase 9)' : 'En Espera: Validación de Cierre por SRS',
+        mensaje: esMiTurno
+          ? 'El referente completó las acciones finales de cierre en Fase 8. Evalúe el informe de cierre (FAVORABLE / OBSERVADO) y emita VoBo de Coordinador Nacional.'
+          : 'La SRS está validando las acciones finales de cierre enviadas desde Fase 8.',
+        siguientePaso: 'Abrir "Validación de Cierre SRS (Fase 9)".',
+        accionTexto: isSecretariado ? 'Validar Cierre (Fase 9)' : undefined,
+        accionFn: isSecretariado ? () => navigate(`/validacion-cierre/${id}`) : undefined,
+      };
+    }
+
+    if ([
+      'CONSOLIDADO_ERR',
+      'EN_REUNION_CIERRE_F5',
+      'PENDIENTE_ELEGIBILIDAD_SRS',
+    ].includes(estado)) {
+      const meta = getWorkflowMeta(estado);
+      const esMiTurno = esTurnoDelUsuario({ estadoFlujo: estado, role: currentRole, subRoleSRS: userSubRoleSRS });
+      return {
+        esMiTurno,
+        esFinalizado: false,
+        rolResponsable: meta.rolResponsableLabel,
+        titulo: `${esMiTurno ? 'Tu Turno' : 'En Espera'}: ${meta.faseLabel}`,
+        mensaje: `El expediente se encuentra en "${meta.chipLabel}". Responsable actual: ${meta.rolResponsableLabel}.`,
+        siguientePaso: 'Continuar con la gestión correspondiente de la etapa activa.',
       };
     }
 
@@ -840,6 +983,13 @@ export default function CaseDetail() {
         </Alert>
       )}
 
+      {casoActual.equipoCoordinadorNacional?.activo && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          <strong>Equipo Coordinador Nacional Activado (Respuesta Acumulativa — Caso Crítico):</strong>{' '}
+          SRS: {casoActual.equipoCoordinadorNacional.representanteSRS || 'Asignado'} · DI: {casoActual.equipoCoordinadorNacional.representanteDI || 'Asignado'} · DE: {casoActual.equipoCoordinadorNacional.representanteDE || 'Asignado'} · Referente no permanente: {casoActual.equipoCoordinadorNacional.referenteNoPermanente || 'Asignado'}
+        </Alert>
+      )}
+
       {/* ================= CABECERA DEL EXPEDIENTE ================= */}
       <Paper elevation={3} sx={{ p: 4, mb: 4, borderLeft: '6px solid', borderColor: 'primary.main' }}>
         <Grid container spacing={2}>
@@ -898,6 +1048,30 @@ export default function CaseDetail() {
             </Box>
           </Grid>
         </Grid>
+
+        {/* Tira compacta de Plazos Normativos POE */}
+        {(() => {
+          const slasPOE = calcularSLAsPOE(casoActual);
+          const items = [slasPOE.fase1y2, slasPOE.consolidacionERR, slasPOE.convocatoriaCierre, slasPOE.global14Dias];
+          return (
+            <Box sx={{ mt: 2.5, pt: 2, borderTop: '1px solid #eee', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 'bold', mr: 0.5 }}>
+                Plazos POE:
+              </Typography>
+              {items.map((item) => (
+                <Tooltip key={item.id} title={item.detalle}>
+                  <Chip
+                    size="small"
+                    label={item.etiqueta}
+                    color={item.color}
+                    variant={item.estado === 'COMPLETADO' ? 'filled' : 'outlined'}
+                    sx={{ fontWeight: item.id === 'global14Dias' ? 'bold' : 'medium' }}
+                  />
+                </Tooltip>
+              ))}
+            </Box>
+          );
+        })()}
       </Paper>
 
       {/* ================= GUÍA CONTEXTUAL DE ROLES ("MI TURNO DE ACTUACIÓN") ================= */}
@@ -967,11 +1141,43 @@ export default function CaseDetail() {
         ))}
       </Stepper>
 
+      {/* ================= BANNER DE CIERRE DIRECTO DOCUMENTADO ================= */}
+      {casoActual.cierreDirecto?.aplicado && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          <strong>Cierre Directo Documentado ({casoActual.cierreDirecto.faseOrigen}):</strong>{' '}
+          {casoActual.cierreDirecto.motivo} — Registrado por {casoActual.cierreDirecto.usuario} ({casoActual.cierreDirecto.fecha?.split('T')[0]}).
+        </Alert>
+      )}
+
       {/* ================= BANNER DE OBSERVACIONES ================= */}
-      {(casoActual.estadoFlujo === 'DEVUELTO_A_INSTITUCIONAL' || casoActual.estadoFlujo === 'DEVUELTO_A_ERR') && casoActual.observacionActual && (
+      {(casoActual.estadoFlujo === 'DEVUELTO_A_INSTITUCIONAL' || casoActual.estadoFlujo === 'DEVUELTO_A_ERR' || casoActual.estadoFlujo === 'CIERRE_OBSERVADO') && casoActual.observacionActual && (
         <Alert severity="error" sx={{ mb: 3 }}>
           <strong>Observaciones de Auditoría:</strong> {casoActual.observacionActual}
         </Alert>
+      )}
+
+      {/* ================= DEFINICIÓN DE CASO BRIGHTON PUBLICADA (VISIBLE PARA TODO EL EQUIPO) ================= */}
+      {casoActual.brightonPublicado && (casoActual.brightonPublicado.nivelCerteza || casoActual.brightonPublicado.diagnosticoBrighton) && (
+        <Paper elevation={1} sx={{ p: 2, mb: 3, bgcolor: '#e3f2fd', borderLeft: '5px solid #1976d2' }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 0.5 }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 'bold', color: 'primary.dark' }}>
+              Definición de Caso Brighton Collaboration (Emitida por SRS)
+            </Typography>
+            {casoActual.brightonPublicado.nivelCerteza && (
+              <Chip label={casoActual.brightonPublicado.nivelCerteza} size="small" color="primary" />
+            )}
+          </Box>
+          {casoActual.brightonPublicado.diagnosticoBrighton && (
+            <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
+              Diagnóstico: {casoActual.brightonPublicado.diagnosticoBrighton}
+            </Typography>
+          )}
+          {casoActual.brightonPublicado.resumenTecnico && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+              {casoActual.brightonPublicado.resumenTecnico}
+            </Typography>
+          )}
+        </Paper>
       )}
 
       {/* ================= TABS PRINCIPALES (GESTIÓN DEL EXPEDIENTE PRIMERO) ================= */}
@@ -981,6 +1187,11 @@ export default function CaseDetail() {
           <Tab label={`Gestor de Evidencias (${totalEvidencias})`} />
           <Tab label="Historial de Cambios" iconPosition="start" icon={<HistoryIcon fontSize="small" />} />
           <Tab label="Agenda y Reuniones" />
+          {isSecretariado && (
+            <Tab
+              label={`Fase 1B: Informe SRS${(casoActual.fase1bVobosPendientes || 0) > 0 ? ` (${casoActual.fase1bVobosPendientes} VoBo)` : ''}`}
+            />
+          )}
         </Tabs>
       </Box>
 
@@ -993,9 +1204,9 @@ export default function CaseDetail() {
               <Box sx={{ bgcolor: '#f4f6f8', p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e0e0e0' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <SearchIcon color="primary" />
-                  <Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold' }}>Fase 1: Información General del Caso</Typography>
+                  <Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold' }}>Fase 1A: Información General del Caso</Typography>
                 </Box>
-                <Chip label="Responsable: Notificador Local" size="small" variant="outlined" color="primary" />
+                <Chip label="Responsable: Notificador Local / ESAVI Inst." size="small" variant="outlined" color="primary" />
               </Box>
               <Box sx={{ p: 2 }}>
                 <ActionRow
@@ -1006,6 +1217,37 @@ export default function CaseDetail() {
                   btnText2="Ver Información"
                   onClick2={() => { setIsFase1ReadOnly(true); setOpenEdicionFase1(true); }}
                   color2="primary"
+                />
+                <ActionRow
+                  title="Anexo II (HER-01): Plantilla de Presentación de Caso Grave"
+                  chipStatus="Disponible"
+                  btnText="Abrir Anexo II (PDF)"
+                  variant="outlined"
+                  onClick={() => navigate(`/anexo-ii/${id}`)}
+                  color="info"
+                />
+                <ActionRow
+                  title="Activación Manual Fase 1B (Investigación Regulatoria SRS)"
+                  chipStatus={casoActual.fase1bActiva ? 'Completado' : 'Pendiente'}
+                  btnText={
+                    casoActual.fase1bActiva
+                      ? (isSecretariado ? 'Abrir Informe 1B' : undefined)
+                      : 'Activar Fase 1B'
+                  }
+                  onClick={() => {
+                    if (casoActual.fase1bActiva) {
+                      setTabIndex(4);
+                    } else {
+                      setOpenActivarFase1B(true);
+                    }
+                  }}
+                  disabled={!casoActual.fase1bActiva && !(isEsaviInstitucional || isSecretariadoCoordinador)}
+                  tooltipText={
+                    casoActual.fase1bActiva
+                      ? 'Abrir módulo interno SRS de Fase 1B'
+                      : 'Solo ESAVI Institucional o Secretariado Coordinador SRS pueden activar la Fase 1B.'
+                  }
+                  color={casoActual.fase1bActiva ? 'primary' : 'secondary'}
                 />
               </Box>
             </CardContent>
@@ -1123,6 +1365,16 @@ export default function CaseDetail() {
                           : "Puede asignar o reasignar el equipo durante la investigación."
                   }
                 />
+                {esRiesgoAlto && (
+                  <ActionRow
+                    title="Reporte de Situación (SitRep — Casos Alto / Crítico)"
+                    chipStatus="Disponible"
+                    btnText="Gestionar SitRep"
+                    variant="outlined"
+                    color="error"
+                    onClick={() => navigate(`/sitrep/${id}`)}
+                  />
+                )}
               </Box>
             </CardContent>
           </Card>
@@ -1269,6 +1521,36 @@ export default function CaseDetail() {
                         tooltipText={a6Status === 'Completado' ? "Ver Anexo" : (!casoActual.notasPreFase4 ? "Debe completarse la reunión Pre-Fase 4 primero." : ((a6Status !== 'Corrección' && !casoActual.anexoIII_completado) ? "Debe completar Logística (Anexo III) primero." : isAuditorOrObserver ? "Acceso exclusivo para Epidemiología Local (ERR). El nivel institucional audita en Fase 5.1." : (!(isEpidemioLocal || isAssignedToVI) ? "Acceso exclusivo para Epidemiólogo o ERR." : "Habilitado para completar.")))}
                         color={a6Status === 'Completado' ? 'primary' : a6Status === 'Corrección' ? 'error' : 'secondary'}
                       />
+                      <ActionRow
+                        title="Paso 15: Consolidación ERR y Remisión a Nivel Institucional"
+                        chipStatus={
+                          ['CONSOLIDADO_ERR', 'EN_REVISION_INSTITUCIONAL', 'EN_REUNION_CIERRE_F5', 'PENDIENTE_ELEGIBILIDAD_SRS', 'EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) || Boolean(casoActual.fechaConsolidacionERR)
+                            ? 'Completado'
+                            : (casoActual.anexoIII_completado && casoActual.anexoV_completado && casoActual.anexoVI_completado && casoActual.anexoVII_completado)
+                              ? 'Pendiente'
+                              : 'Bloqueado'
+                        }
+                        btnText={Boolean(casoActual.fechaConsolidacionERR) ? 'Consolidado' : 'Consolidar y Remitir'}
+                        variant={Boolean(casoActual.fechaConsolidacionERR) ? 'outlined' : 'contained'}
+                        color={Boolean(casoActual.fechaConsolidacionERR) ? 'primary' : 'success'}
+                        onClick={() => setOpenConsolidacionModal(true)}
+                        disabled={
+                          Boolean(casoActual.fechaConsolidacionERR) ||
+                          isAuditorOrObserver ||
+                          !(isEsaviLocal || isAssignedToVII) ||
+                          !(casoActual.anexoIII_completado && casoActual.anexoV_completado && casoActual.anexoVI_completado && casoActual.anexoVII_completado) ||
+                          !['ASIGNADO_A_ERR', 'EN_INVESTIGACION', 'CORREGIDO_POR_ERR'].includes(casoActual.estadoFlujo)
+                        }
+                        tooltipText={
+                          Boolean(casoActual.fechaConsolidacionERR)
+                            ? `Consolidado el ${casoActual.fechaConsolidacionERR}`
+                            : !(casoActual.anexoIII_completado && casoActual.anexoV_completado && casoActual.anexoVI_completado && casoActual.anexoVII_completado)
+                              ? 'Requiere completar los 4 anexos de campo (III, V, VI y VII) antes de consolidar.'
+                              : !(isEsaviLocal || isAssignedToVII) || isAuditorOrObserver
+                                ? 'Exclusivo para el Líder ERR (ESAVI Local).'
+                                : 'Confirmar consolidación de evidencias de campo (Paso 15).'
+                        }
+                      />
                     </>
                   );
                 })()}
@@ -1371,41 +1653,82 @@ export default function CaseDetail() {
               </Box>
               <Box sx={{ p: 2 }}>
                 <ActionRow
-                  title="Auditoría Institucional (Fase 5.1) evalúa equipo coordinador"
-                  chipStatus={['EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'CERRADO_DICTAMINADO'].includes(casoActual.estadoFlujo) ? 'Completado' : 'Pendiente'}
+                  title="Auditoría Institucional de 3 Componentes (Fase 5.1A)"
+                  chipStatus={['EN_REUNION_CIERRE_F5', 'PENDIENTE_ELEGIBILIDAD_SRS', 'EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) ? 'Completado' : 'Pendiente'}
                   btnText="Auditoría Institucional"
                   color="warning"
                   onClick={() => setOpenAuditoria(true)}
-                  disabled={!(isJefeAuditorAsignado && casoActual.anexoIII_completado && casoActual.anexoV_completado && casoActual.anexoVI_completado && casoActual.anexoVII_completado && ['ASIGNADO_A_ERR', 'EN_INVESTIGACION', 'DEVUELTO_A_INSTITUCIONAL', 'EN_REVISION_INSTITUCIONAL'].includes(casoActual.estadoFlujo))}
+                  disabled={!(isJefeAuditorAsignado && casoActual.anexoIII_completado && casoActual.anexoV_completado && casoActual.anexoVI_completado && casoActual.anexoVII_completado && ['CONSOLIDADO_ERR', 'DEVUELTO_A_INSTITUCIONAL', 'EN_REVISION_INSTITUCIONAL'].includes(casoActual.estadoFlujo))}
                   tooltipText={
                     !isJefe
                       ? "Exclusivo para Equipo Coordinador (Nivel Institucional)."
                       : !isJefeAuditorAsignado
                       ? "Solo los referentes institucionales designados en la Fase 3 para este caso pueden auditar en Fase 5.1."
-                      : "Requiere todos los anexos completados."
+                      : !['CONSOLIDADO_ERR', 'DEVUELTO_A_INSTITUCIONAL', 'EN_REVISION_INSTITUCIONAL'].includes(casoActual.estadoFlujo)
+                      ? "Requiere que el Líder ERR haya consolidado la investigación (Paso 15)."
+                      : "Evaluar calidad de los Anexos V, VI y VII."
                   }
                 />
                 <ActionRow
+                  title="Reunión de Cierre 7 Puntos, Minuta y Línea de Tiempo (Fase 5.1B)"
+                  chipStatus={
+                    ['PENDIENTE_ELEGIBILIDAD_SRS', 'EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) || casoActual.reunionCierreF5Completada
+                      ? 'Completado'
+                      : casoActual.estadoFlujo === 'EN_REUNION_CIERRE_F5'
+                        ? 'Pendiente'
+                        : 'Bloqueado'
+                  }
+                  btnText={casoActual.estadoFlujo === 'EN_REUNION_CIERRE_F5' && isEsaviInstitucional ? 'Gestionar Reunión Cierre' : 'Ver Minuta / Línea Tiempo'}
+                  variant={casoActual.estadoFlujo === 'EN_REUNION_CIERRE_F5' ? 'contained' : 'outlined'}
+                  color="primary"
+                  onClick={() => navigate(`/reunion-cierre/${id}`)}
+                  disabled={!['EN_REUNION_CIERRE_F5', 'DEVUELTO_A_INSTITUCIONAL', 'PENDIENTE_ELEGIBILIDAD_SRS', 'EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo)}
+                  tooltipText="Disponible al aprobarse los 3 componentes en Auditoría Institucional (Fase 5.1A)."
+                />
+                <ActionRow
+                  title="Anexo VIII (HER-07): Informe Técnico (con Borrador IA)"
+                  chipStatus={casoActual.anexoVIII_completado ? 'Completado' : casoActual.estadoFlujo === 'EN_REUNION_CIERRE_F5' ? 'Pendiente' : 'Bloqueado'}
+                  btnText={casoActual.estadoFlujo === 'EN_REUNION_CIERRE_F5' && isEsaviInstitucional ? 'Elaborar / Editar Anexo VIII' : 'Ver Anexo VIII'}
+                  variant={casoActual.estadoFlujo === 'EN_REUNION_CIERRE_F5' ? 'contained' : 'outlined'}
+                  color="info"
+                  onClick={() => navigate(`/informe-tecnico/${id}`)}
+                  disabled={!['CONSOLIDADO_ERR', 'EN_REVISION_INSTITUCIONAL', 'EN_REUNION_CIERRE_F5', 'DEVUELTO_A_INSTITUCIONAL', 'PENDIENTE_ELEGIBILIDAD_SRS', 'EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo)}
+                  tooltipText="Disponible desde la consolidación ERR y Reunión de Cierre de Fase 5.1."
+                />
+                <ActionRow
                   title="Auditoría Secretariado (Fase 5.2)"
-                  chipStatus={['APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'CERRADO_DICTAMINADO'].includes(casoActual.estadoFlujo) ? 'Completado' : 'Pendiente'}
+                  chipStatus={['APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) ? 'Completado' : 'Pendiente'}
                   btnText="Auditoría Secretariado"
                   color="warning"
                   onClick={() => setOpenAuditoria(true)}
-                  disabled={!(
-                    isSecretariado &&
-                    casoActual.estadoFlujo === 'EN_REVISION_SECRETARIADO' &&
-                    (!casoActual.equipoRegulatorio || casoActual.equipoRegulatorio.coordinador === userEmail)
-                  )}
+                  disabled={!(isSecretariadoCoordinador && casoActual.estadoFlujo === 'EN_REVISION_SECRETARIADO')}
                   tooltipText={
                     !isSecretariado
                       ? "Exclusivo para Secretariado."
-                      : casoActual.equipoRegulatorio && casoActual.equipoRegulatorio.coordinador !== userEmail
+                      : !isSecretariadoCoordinador
                       ? "Exclusivo para el Secretariado Coordinador asignado a este caso."
+                      : casoActual.estadoFlujo === 'PENDIENTE_ELEGIBILIDAD_SRS'
+                      ? "Bloqueada hasta que el Analista complete Elegibilidad en Fase 1B y el Coordinador otorgue VoBo."
                       : casoActual.estadoFlujo !== 'EN_REVISION_SECRETARIADO'
                       ? "Requiere que el Equipo Coordinador Institucional haya aprobado la Fase 5.1."
                       : "Realizar auditoría regulatoria y pase a comité."
                   }
                 />
+                {casoActual.estadoFlujo === 'PENDIENTE_ELEGIBILIDAD_SRS' && (
+                  <Alert
+                    severity="warning"
+                    sx={{ mt: 2 }}
+                    action={
+                      isSecretariado ? (
+                        <Button size="small" color="inherit" variant="outlined" onClick={() => setTabIndex(4)} sx={{ fontWeight: 'bold' }}>
+                          Ir a Fase 1B (Elegibilidad)
+                        </Button>
+                      ) : undefined
+                    }
+                  >
+                    <strong>Compuerta de Elegibilidad (Fase 1B):</strong> Fase 5.1 ha sido completada. La Fase 5.2 se habilitará automáticamente cuando la Sección 6 (Elegibilidad) de Fase 1B cuente con dictamen y VoBo del Coordinador Nacional.
+                  </Alert>
+                )}
                 {isSecretariado && esRiesgoAlto && !tieneDocRegulatorio && (isSecretariadoAnalista || isSecretariadoCoordinador) && ['EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE'].includes(casoActual.estadoFlujo) && (
                   <Alert
                     severity="info"
@@ -1431,17 +1754,17 @@ export default function CaseDetail() {
                   <FactCheckIcon sx={{ color: '#2e7d32' }} />
                   <Typography variant="subtitle1" sx={{ fontWeight: 'bold', color: '#2e7d32' }}>Fase 6: Cierre y Dictamen Técnico</Typography>
                 </Box>
-                <Chip label="Responsable: Comité Nacional de Expertos (CNED)" size="small" variant="outlined" color="success" />
+                <Chip label="Responsable: CONAFAV (Comité Nacional de Farmacovigilancia de Vacunas)" size="small" variant="outlined" color="success" />
               </Box>
               <Box sx={{ p: 2 }}>
                 <ActionRow
-                  title="Acta Oficial Causalidad (Fase 6)"
-                  chipStatus={['DICTAMINADO', 'CERRADO_DICTAMINADO', 'CERRADO'].includes(casoActual.estadoFlujo) ? 'Completado' : 'Pendiente'}
-                  btnText={['DICTAMINADO', 'CERRADO_DICTAMINADO', 'CERRADO'].includes(casoActual.estadoFlujo) ? "Dictamen Emitido" : "Emitir Dictamen"}
+                  title="Acta Oficial Causalidad (Fase 6 — CONAFAV)"
+                  chipStatus={['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) ? 'Completado' : 'Pendiente'}
+                  btnText={['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) ? "Dictamen Emitido" : "Emitir Dictamen"}
                   color="primary"
                   onClick={() => navigate('/dictamen/' + id)}
-                  disabled={!isComitée || ['DICTAMINADO', 'CERRADO_DICTAMINADO', 'CERRADO'].includes(casoActual.estadoFlujo)}
-                  tooltipText={['DICTAMINADO', 'CERRADO_DICTAMINADO', 'CERRADO'].includes(casoActual.estadoFlujo) ? "El dictamen ya fue emitido para este expediente." : "Solo Comité."}
+                  disabled={!isComitée || ['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo)}
+                  tooltipText={['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) ? "El dictamen ya fue emitido para este expediente." : "Solo CONAFAV."}
                 />
                 <ActionRow
                   title="Sala de Espera (Fase 5)"
@@ -1475,13 +1798,13 @@ export default function CaseDetail() {
                   }
                 />
                 <ActionRow
-                  title="Informe Técnico de Autoridades"
-                  chipStatus={['APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'CERRADO_DICTAMINADO', 'CERRADO'].includes(casoActual.estadoFlujo) ? 'Disponible' : 'Pendiente'}
-                  btnText="ver Informe"
+                  title="Informe Técnico de Autoridades (Anexo VIII)"
+                  chipStatus={['EN_REUNION_CIERRE_F5', 'PENDIENTE_ELEGIBILIDAD_SRS', 'EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) ? 'Disponible' : 'Pendiente'}
+                  btnText="Ver Informe"
                   color="info"
                   onClick={() => navigate('/informe-tecnico/' + id)}
-                  disabled={!['APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'CERRADO_DICTAMINADO', 'CERRADO'].includes(casoActual.estadoFlujo)}
-                  tooltipText="Disponible una vez que el Secretariado haya aprobado el pase al Comité."
+                  disabled={!['EN_REUNION_CIERRE_F5', 'PENDIENTE_ELEGIBILIDAD_SRS', 'EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo)}
+                  tooltipText="Disponible desde la Reunión de Cierre (Fase 5.1)."
                 />
               </Box>
 
@@ -1522,6 +1845,101 @@ export default function CaseDetail() {
                 </Box>
               )}
 
+            </CardContent>
+          </Card>
+
+          {/* TARJETA 4: FASES 7, 8 Y 9 (TOMA DECISIONES SRS, SEGUIMIENTO Y VALIDACIÓN CIERRE) */}
+          <Card elevation={2} sx={{ mt: 4, borderRadius: 2 }}>
+            <CardContent sx={{ p: 0 }}>
+              <Box sx={{ bgcolor: '#f4f6f8', p: 2, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, borderBottom: '1px solid #e0e0e0' }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <FactCheckIcon sx={{ color: '#0277bd' }} />
+                  <Typography variant="subtitle1" sx={{ fontWeight: 'bold', color: '#0277bd' }}>
+                    Fases 7, 8 y 9: Toma de Decisiones SRS, Seguimiento y Validación de Cierre
+                  </Typography>
+                </Box>
+                {isSecretariadoCoordinador &&
+                  ['EN_REVISION_SECRETARIADO', 'APROBADO_PARA_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS'].includes(casoActual.estadoFlujo) && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="error"
+                      startIcon={<CancelIcon />}
+                      onClick={() => {
+                        const origen: FaseOrigenCierreDirecto =
+                          casoActual.estadoFlujo === 'DICTAMINADO'
+                            ? 'FASE_6'
+                            : casoActual.estadoFlujo === 'EN_TOMA_DECISIONES_SRS'
+                              ? 'FASE_7'
+                              : 'FASE_5_2';
+                        setCierreDirectoFaseOrigen(origen);
+                      }}
+                    >
+                      Cierre Directo (sin Fase 8)
+                    </Button>
+                  )}
+              </Box>
+              <Box sx={{ p: 2 }}>
+                <ActionRow
+                  title="Fase 7: Toma de Decisiones SRS (Oficio UVS, Acciones y Acuerdos)"
+                  chipStatus={
+                    ['EN_SEGUIMIENTO_ACCIONES', 'CIERRE_OBSERVADO', 'EN_VALIDACION_CIERRE', 'CERRADO'].includes(casoActual.estadoFlujo)
+                      ? 'Completado'
+                      : ['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS'].includes(casoActual.estadoFlujo)
+                        ? 'Pendiente'
+                        : 'Bloqueado'
+                  }
+                  btnText={['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS'].includes(casoActual.estadoFlujo) && isSecretariado ? 'Gestionar Oficio F7' : 'Ver Decisiones F7'}
+                  variant={['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS'].includes(casoActual.estadoFlujo) ? 'contained' : 'outlined'}
+                  color="primary"
+                  onClick={() => navigate(`/toma-decisiones/${id}`)}
+                  disabled={
+                    !isSecretariado ||
+                    !['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'CIERRE_OBSERVADO', 'EN_VALIDACION_CIERRE', 'CERRADO', 'CERRADO_DIRECTO'].includes(casoActual.estadoFlujo)
+                  }
+                  tooltipText={!isSecretariado ? 'Exclusivo Secretariado SRS.' : 'Disponible tras dictamen de CONAFAV (Fase 6).'}
+                />
+                <ActionRow
+                  title="Fase 8: Seguimiento al Caso por Referentes ESAVI"
+                  chipStatus={
+                    ['EN_VALIDACION_CIERRE', 'CERRADO'].includes(casoActual.estadoFlujo)
+                      ? 'Completado'
+                      : casoActual.estadoFlujo === 'CIERRE_OBSERVADO'
+                        ? 'Corrección'
+                        : casoActual.estadoFlujo === 'EN_SEGUIMIENTO_ACCIONES'
+                          ? 'Pendiente'
+                          : 'Bloqueado'
+                  }
+                  btnText={['EN_SEGUIMIENTO_ACCIONES', 'CIERRE_OBSERVADO'].includes(casoActual.estadoFlujo) ? 'Cargar Seguimientos' : 'Ver Seguimientos'}
+                  variant={['EN_SEGUIMIENTO_ACCIONES', 'CIERRE_OBSERVADO'].includes(casoActual.estadoFlujo) ? 'contained' : 'outlined'}
+                  color={casoActual.estadoFlujo === 'CIERRE_OBSERVADO' ? 'error' : 'secondary'}
+                  onClick={() => navigate(`/seguimiento-acciones/${id}`)}
+                  disabled={
+                    !(isEsaviInstitucional || isSecretariado) ||
+                    !['EN_SEGUIMIENTO_ACCIONES', 'CIERRE_OBSERVADO', 'EN_VALIDACION_CIERRE', 'CERRADO'].includes(casoActual.estadoFlujo)
+                  }
+                  tooltipText="Disponible al remitirse el oficio SRS desde Fase 7."
+                />
+                <ActionRow
+                  title="Fase 9: Validación de Cierre SRS (Evaluación + VoBo Coordinador)"
+                  chipStatus={
+                    casoActual.estadoFlujo === 'CERRADO'
+                      ? 'Completado'
+                      : casoActual.estadoFlujo === 'EN_VALIDACION_CIERRE'
+                        ? 'Pendiente'
+                        : 'Bloqueado'
+                  }
+                  btnText={casoActual.estadoFlujo === 'EN_VALIDACION_CIERRE' ? 'Validar Cierre (F9)' : 'Ver Validación F9'}
+                  variant={casoActual.estadoFlujo === 'EN_VALIDACION_CIERRE' ? 'contained' : 'outlined'}
+                  color="success"
+                  onClick={() => navigate(`/validacion-cierre/${id}`)}
+                  disabled={
+                    !isSecretariado ||
+                    !['EN_VALIDACION_CIERRE', 'CIERRE_OBSERVADO', 'CERRADO'].includes(casoActual.estadoFlujo)
+                  }
+                  tooltipText={!isSecretariado ? 'Exclusivo Secretariado SRS.' : 'Disponible cuando el referente envía cierre desde Fase 8.'}
+                />
+              </Box>
             </CardContent>
           </Card>
         </Box>
@@ -1626,6 +2044,28 @@ export default function CaseDetail() {
             </Grid>
           ) : (
             <Alert severity="info">No hay reuniones programadas para este expediente.</Alert>
+          )}
+        </Box>
+      )}
+
+      {/* TAB 4: FASE 1B INFORME INTERNO SRS (EXCLUSIVO SECRETARIADO) */}
+      {isSecretariado && tabIndex === 4 && (
+        <Box>
+          {casoActual.fase1bActiva ? (
+            <InformeFase1B casoActual={casoActual} />
+          ) : (
+            <Alert
+              severity="info"
+              action={
+                isSecretariadoCoordinador ? (
+                  <Button color="inherit" size="small" variant="outlined" onClick={() => setOpenActivarFase1B(true)} sx={{ fontWeight: 'bold' }}>
+                    Activar Fase 1B Ahora
+                  </Button>
+                ) : undefined
+              }
+            >
+              La Fase 1B aún no ha sido activada para este expediente. Puede activarse manualmente desde Fase 1A o haciendo clic en el botón.
+            </Alert>
           )}
         </Box>
       )}
@@ -1887,7 +2327,63 @@ export default function CaseDetail() {
         </DialogActions>
       </Dialog>
 
+      {/* MODAL: PASO 15 CONSOLIDACIÓN ERR */}
+      <Dialog open={openConsolidacionModal} onClose={() => !consolidandoERR && setOpenConsolidacionModal(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ bgcolor: 'success.main', color: 'white' }}>
+          Paso 15: Consolidación de Evidencias ERR
+        </DialogTitle>
+        <DialogContent sx={{ pt: 3 }}>
+          <Typography variant="body2" sx={{ mb: 2, mt: 1 }}>
+            Confirme que los Anexos III, V, VI y VII junto con sus evidencias en Anexo I están completos para remitir el expediente <strong>{casoActual.id}</strong> al Referente Institucional (Fase 5.1).
+          </Typography>
+          <TextField
+            fullWidth
+            multiline
+            minRows={3}
+            label="Resumen ejecutivo de consolidación de campo (opcional)"
+            slotProps={{ inputLabel: { shrink: true } }}
+            value={resumenConsolidacion}
+            onChange={(e) => setResumenConsolidacion(e.target.value)}
+            placeholder="Ej. Se consolidan anexos clínicos, epidemiológicos y de puesto junto con evidencias documentales completas."
+          />
+        </DialogContent>
+        <DialogActions sx={{ p: 2, bgcolor: '#f5f5f5' }}>
+          <Button onClick={() => setOpenConsolidacionModal(false)} disabled={consolidandoERR}>Cancelar</Button>
+          <Button
+            variant="contained"
+            color="success"
+            disabled={consolidandoERR}
+            onClick={async () => {
+              setConsolidandoERR(true);
+              await consolidarInvestigacionERRStore(casoActual.id, resumenConsolidacion);
+              setConsolidandoERR(false);
+              setOpenConsolidacionModal(false);
+              setResumenConsolidacion('');
+            }}
+          >
+            {consolidandoERR ? 'Consolidando...' : 'Confirmar Consolidación y Remitir'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {cierreDirectoFaseOrigen && (
+        <ModalCierreDirecto
+          open={Boolean(cierreDirectoFaseOrigen)}
+          onClose={() => setCierreDirectoFaseOrigen(null)}
+          idCaso={casoActual.id}
+          faseOrigen={cierreDirectoFaseOrigen}
+        />
+      )}
+
       <ModalEquipoRegulatorio open={openEquipoRegulatorio} onClose={() => setOpenEquipoRegulatorio(false)} casoActual={casoActual} />
+      <ModalActivarFase1B
+        open={openActivarFase1B}
+        onClose={() => setOpenActivarFase1B(false)}
+        casoActual={casoActual}
+        onActivated={() => {
+          if (isSecretariado) setTabIndex(4);
+        }}
+      />
     </Box>
   );
 }

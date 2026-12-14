@@ -6,6 +6,7 @@ import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useCasesStore } from '../../store/useCasesStore';
+import { crearNotificacion } from '../../services/firebaseService';
 
 interface FormDataCausalidad {
   clasificacionFinal: string;
@@ -33,10 +34,24 @@ export default function DictamenCausalidad() {
     setIsSubmitting(true);
     try {
       if (id) {
-        await avanzarCaso(id, 'CERRADO_DICTAMINADO', 'Cerrado', 'Dictamen de causalidad emitido por el comité.', undefined, data);
+        await avanzarCaso(
+          id,
+          'DICTAMINADO',
+          'Fase 6: Dictaminado por CONAFAV',
+          'Dictamen de causalidad emitido por el Comité Nacional de Farmacovigilancia de Vacunas (CONAFAV).',
+          undefined,
+          data
+        );
+        if (import.meta.env.VITE_USE_API === 'true') {
+          await crearNotificacion({
+            id_caso: id,
+            rol_destino: 'SECRETARIADO',
+            texto: `El CONAFAV emitió dictamen para el caso ${id}. Se habilitaron Secciones 7 y 8 de Fase 1B y la Fase 7 (Toma de Decisiones SRS).`,
+          });
+        }
       }
-      
-      alert("Dictamen Final Guardado. El caso ESAVI ha sido CERRADO OFICIALMENTE.");
+
+      alert('Dictamen CONAFAV guardado exitosamente. El expediente avanza a Fase 7 (Toma de Decisiones SRS).');
       navigate('/bandeja-comite');
     } catch (error) {
       console.error("Error cerrando el caso:", error);
@@ -47,19 +62,26 @@ export default function DictamenCausalidad() {
   };
 
   if (!id) {
-    const casosCerrados = casos.filter(c => 
-      c.estadoFlujo === 'CERRADO_DICTAMINADO' || 
-      c.estadoFlujo === 'DICTAMINADO' || 
-      c.estadoFlujo === 'CERRADO'
+    const casosCerrados = casos.filter(c =>
+      [
+        'DICTAMINADO',
+        'EN_TOMA_DECISIONES_SRS',
+        'EN_SEGUIMIENTO_ACCIONES',
+        'EN_VALIDACION_CIERRE',
+        'CIERRE_OBSERVADO',
+        'CERRADO_DICTAMINADO',
+        'CERRADO_DIRECTO',
+        'CERRADO',
+      ].includes(c.estadoFlujo)
     );
 
     return (
       <Box sx={{ maxWidth: 1000, margin: 'auto', pb: 8 }}>
         <Typography variant="h4" color="primary" sx={{ fontWeight: 'bold', mb: 3 }}>
-          Historial de Dictámenes Emitidos
+          Historial de Dictámenes Emitidos (CONAFAV)
         </Typography>
         <Typography variant="body1" color="text.secondary" sx={{ mb: 4 }}>
-          Lista de casos ESAVI que ya han sido dictaminados y cerrados oficialmente por el Comité Nacional de Vacunación Segura.
+          Lista de casos ESAVI que ya cuentan con dictamen de causalidad emitido por el Comité Nacional de Farmacovigilancia de Vacunas (CONAFAV).
         </Typography>
 
         <Paper elevation={2} sx={{ p: 4, mb: 4, bgcolor: '#f8f9fa' }}>
@@ -100,7 +122,7 @@ export default function DictamenCausalidad() {
       
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h4" color="primary" sx={{ fontWeight: 'bold' }}>
-          Fase 6: Comité Nacional de Vacunación Segura
+          Fase 6: Comité Nacional de Farmacovigilancia de Vacunas (CONAFAV)
         </Typography>
         <Button variant="outlined" onClick={() => navigate(-1)}>Volver</Button>
       </Box>
@@ -182,10 +204,10 @@ export default function DictamenCausalidad() {
              * DECLARACIÓN DE CONFIDENCIALIDAD Y CONFLICTO DE INTERÉS
            </Typography>
            <Typography variant="caption" sx={{ display: 'block', mb: 2 }}>
-             Al hacer clic en el botón de cierre, el Comité certifica haber revisado la evidencia sin conflictos de interés y dictamina la causalidad oficial del evento. Este caso no podrá ser modificado posteriormente.
+             Al emitir el dictamen, el CONAFAV certifica haber revisado la evidencia sin conflictos de interés y registra la causalidad oficial del evento para dar paso a la Toma de Decisiones de la SRS (Fase 7).
            </Typography>
            <Button type="submit" variant="contained" color="primary" startIcon={isSubmitting ? <CircularProgress size={20} color="inherit" /> : <GavelIcon />} size="large" disabled={isSubmitting}>
-              {isSubmitting ? 'GUARDANDO DICTAMEN...' : 'DICTAMINAR Y CERRAR CASO'}
+              {isSubmitting ? 'GUARDANDO DICTAMEN...' : 'EMITIR DICTAMEN CONAFAV'}
            </Button>
         </Box>
       </Paper>

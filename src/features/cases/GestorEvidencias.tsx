@@ -15,6 +15,7 @@ import { guardarEvidenciaHibrida } from '../../services/offline/syncEngine';
 import { obtenerEvidenciasCasoOffline } from '../../services/offline/offlineDB';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useCasesStore } from '../../store/useCasesStore';
+import { getPermisosSRS } from '../../utils/srsPermissions';
 import { useEffect } from 'react';
 
 // Tipos de las categorías obligatorias del repositorio (Anexo I)
@@ -73,7 +74,7 @@ export default function GestorEvidencias({ caseId, readOnly = false }: GestorEvi
   const [tabIndex, setTabIndex] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState('');
-  const { userEmail, currentRole } = useAuthStore();
+  const { userEmail, currentRole, userSubRoleSRS } = useAuthStore();
   const [archivosExistentes, setArchivosExistentes] = useState<any[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(true);
 
@@ -84,16 +85,22 @@ export default function GestorEvidencias({ caseId, readOnly = false }: GestorEvi
   const riesgoStr = casoActual?.riesgo?.toUpperCase() || '';
   const esRiesgoAlto = riesgoStr.includes('ALTO') || riesgoStr.includes('CRÍTICO') || riesgoStr.includes('CRITICO') || riesgoStr.includes('NACIONAL');
   
-  const isSRS = currentRole?.toUpperCase() === 'SECRETARIADO';
-  const isSecretariadoApoyo = isSRS && casoActual?.equipoRegulatorio?.apoyo === userEmail;
-  const isSecretariadoAnalista = isSRS && casoActual?.equipoRegulatorio?.analista === userEmail;
-  const isSecretariadoCoordinador = isSRS && (casoActual?.equipoRegulatorio?.coordinador === userEmail || (!casoActual?.equipoRegulatorio && isSRS));
+  const srsPerms = getPermisosSRS({
+    role: currentRole,
+    subRoleSRS: userSubRoleSRS,
+    userEmail,
+    equipoRegulatorio: casoActual?.equipoRegulatorio,
+  });
+  const isSRS = srsPerms.isSecretariado;
+  const isSecretariadoApoyo = srsPerms.isApoyo;
+  const isSecretariadoAnalista = srsPerms.isAnalista;
+  const isSecretariadoCoordinador = srsPerms.isCoordinador;
 
   const effectiveReadOnly = readOnly || isSecretariadoApoyo;
 
   const CATEGORIAS = React.useMemo(() => {
     const cats: CategoriaConfig[] = [...BASE_CATEGORIAS];
-    if (isSRS && esRiesgoAlto) {
+    if (isSRS && (esRiesgoAlto || casoActual?.fase1bActiva)) {
       cats.push({
         id: 'regulatorio',
         label: 'Espacio Regulatorio',
@@ -101,7 +108,7 @@ export default function GestorEvidencias({ caseId, readOnly = false }: GestorEvi
       });
     }
     return cats;
-  }, [isSRS, esRiesgoAlto]);
+  }, [isSRS, esRiesgoAlto, casoActual?.fase1bActiva]);
 
   const cargarArchivosExistentes = useCallback(async () => {
     setLoadingFiles(true);

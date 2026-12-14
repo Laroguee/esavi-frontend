@@ -17,7 +17,7 @@ export default function BandejaComite() {
         <GavelIcon color="primary" sx={{ fontSize: 40 }} />
         <Box>
           <Typography variant="h4" color="primary" sx={{ fontWeight: 'bold' }}>
-            Bandeja del Comité de Expertos
+            Bandeja del CONAFAV (Comité Nacional de Farmacovigilancia de Vacunas)
           </Typography>
           <Typography variant="body1" color="text.secondary">
             Expedientes consolidados, auditados y listos para dictamen de causalidad final.

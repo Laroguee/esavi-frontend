@@ -19,6 +19,12 @@ import TrabajoCampo from './features/cases/TrabajoCampo';
 import BandejaComite from './features/comittee/BandejaComite';
 import ModuloAdministracion from './features/administration/ModuloAdministracion';
 import ExpedienteDigital from './features/cases/ExpedienteDigital';
+import ReunionCierreFase5 from './features/forms/Fase5_ControlCalidad/ReunionCierreFase5';
+import TomaDecisionesSRS from './features/srs/TomaDecisionesSRS';
+import SeguimientoAcciones from './features/cases/SeguimientoAcciones';
+import ValidacionCierreSRS from './features/srs/ValidacionCierreSRS';
+import AnexoII_Presentacion from './features/cases/AnexoII_Presentacion';
+import ReporteSituacion from './features/cases/ReporteSituacion';
 
 const RouterComponent = import.meta.env.VITE_ROUTER_MODE === 'browser' ? BrowserRouter : HashRouter;
 
@@ -58,7 +64,13 @@ export default function App() {
               <Route path="administracion" element={<ModuloAdministracion />} />
             </Route>
             <Route path="caso/:id/expediente" element={<ExpedienteDigital />} />
+            <Route path="reunion-cierre/:id" element={<ReunionCierreFase5 />} />
             <Route path="informe-tecnico/:id" element={<InformeTecnico />} />
+            <Route path="toma-decisiones/:id" element={<TomaDecisionesSRS />} />
+            <Route path="seguimiento-acciones/:id" element={<SeguimientoAcciones />} />
+            <Route path="validacion-cierre/:id" element={<ValidacionCierreSRS />} />
+            <Route path="anexo-ii/:id" element={<AnexoII_Presentacion />} />
+            <Route path="sitrep/:id" element={<ReporteSituacion />} />
           </Route>
         </Route>
       </Routes>

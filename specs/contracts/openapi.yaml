@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: API Institucional ESAVI - Superintendencia de Regulación Sanitaria (SRS)
-  version: 0.1.0
+  version: 0.2.0
   description: >
-    Contrato REST API-First (Spec-Driven Development) para la transición de la
-    Plataforma Nacional de Vigilancia ESAVI hacia infraestructura contenerizada en GCP.
+    Contrato REST API-First (Spec-Driven Development) para la Plataforma Nacional de Vigilancia ESAVI
+    (9 fases normativas + Fase 1B interna SRS + conglomerados + IA Vertex AI y colas en GCP).
 servers:
   - url: /api/v1
     description: Gateway / Reverse Proxy interno (Nginx -> Backend)
@@ -77,7 +77,7 @@ paths:
 
   /casos/{idCaso}/anexos/{tipoAnexo}:
     put:
-      summary: Guardar o actualizar Anexo de investigación (III, V, VI, VII) o Matriz de Riesgo
+      summary: Guardar o actualizar Anexo de investigación (III, V, VI, VII, VIII), Reunión de Cierre o Matriz de Riesgo
       tags: [Investigación de Campo]
       security:
         - KeycloakBearerAuth: []
@@ -88,7 +88,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [ANEXO_III, ANEXO_V, ANEXO_VI, ANEXO_VII, MATRIZ_RIESGO, ASIGNACIONES_ERR]
+            enum: [ANEXO_III, ANEXO_V, ANEXO_VI, ANEXO_VII, ANEXO_VIII, REUNION_CIERRE_F5, MATRIZ_RIESGO, ASIGNACIONES_ERR]
       responses:
         '200':
           description: Anexo persistido correctamente
@@ -126,15 +126,372 @@ paths:
 
   /casos/{idCaso}/dictamen:
     post:
-      summary: Emitir Dictamen Final de Causalidad OMS (Fase 6 - exclusivo COMITE_EXTERNO)
-      tags: [Comité Externo]
+      summary: Emitir Dictamen de Causalidad OMS (Fase 6 - exclusivo COMITE_EXTERNO / CONAFAV)
+      tags: [CONAFAV]
       security:
         - KeycloakBearerAuth: []
       parameters:
         - $ref: '#/components/parameters/IdCaso'
       responses:
         '200':
-          description: Dictamen registrado y caso cerrado oficialmente
+          description: Dictamen CONAFAV registrado; habilita secciones 7 y 8 de Fase 1B hacia Fase 7
+
+  /catalogos/eventos-esavi:
+    get:
+      summary: Listar catálogo normalizado de eventos ESAVI para Fase 1A y detección de clústeres
+      tags: [Catálogos]
+      security:
+        - KeycloakBearerAuth: []
+      responses:
+        '200':
+          description: Lista de términos normalizados de eventos ESAVI
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/EventoEsaviCatalogItem'
+
+  /srs/bitacora-nca/{nca}:
+    get:
+      summary: Consultar analista SRS sugerido por código NCA desde la Bitácora Google Sheets
+      tags: [Fase 1B - SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - name: nca
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Analista encontrado en Bitácora Google Sheets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BitacoraNcaResponse'
+        '404':
+          description: NCA sin analista asignado en bitácora (habilitar selección manual)
+
+  /casos/{idCaso}/activar-fase-1b:
+    post:
+      summary: Activación manual 1A -> 1B, asignación de analista SRS y encolado de correo
+      tags: [Fase 1B - SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivarFase1BRequest'
+      responses:
+        '200':
+          description: Fase 1B activada y correo de asignación encolado
+
+  /casos/{idCaso}/fase-1b:
+    get:
+      summary: Obtener informe interno confidencial de Fase 1B (exclusivo SECRETARIADO)
+      tags: [Fase 1B - SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      responses:
+        '200':
+          description: Informe interno SRS de 9 secciones
+        '403':
+          description: Acceso denegado a roles externos a SECRETARIADO
+
+  /casos/{idCaso}/fase-1b/secciones/{seccion}:
+    put:
+      summary: Guardar o actualizar de forma independiente una sección de Fase 1B
+      tags: [Fase 1B - SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+        - name: seccion
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SeccionFase1BNombre'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeccionFase1BUpdate'
+      responses:
+        '200':
+          description: Sección guardada (y correo de VoBo encolado si estado es LISTO_PARA_VOBO)
+
+  /casos/{idCaso}/fase-1b/secciones/{seccion}/vobo:
+    post:
+      summary: Emitir VoBo o devolución de una sección de Fase 1B (exclusivo SECRETARIADO_COORDINADOR)
+      tags: [Fase 1B - SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+        - name: seccion
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/SeccionFase1BNombre'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoBoRequest'
+      responses:
+        '200':
+          description: VoBo registrado y compuertas de flujo actualizadas
+        '403':
+          description: Solo SECRETARIADO_COORDINADOR puede emitir VoBo
+
+  /conglomerados:
+    get:
+      summary: Listar conglomerados (clústeres) registrados
+      tags: [Conglomerados]
+      security:
+        - KeycloakBearerAuth: []
+      responses:
+        '200':
+          description: Lista de conglomerados
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Conglomerado'
+    post:
+      summary: Crear conglomerado manual (ESAVI_INSTITUCIONAL) o múltiple (SECRETARIADO)
+      tags: [Conglomerados]
+      security:
+        - KeycloakBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConglomeradoCreateRequest'
+      responses:
+        '201':
+          description: Clúster creado y vinculado a los expedientes
+
+  /conglomerados/alertas-sugeridas:
+    get:
+      summary: Consultar alertas automáticas por coincidencia de lote + eventoPrincipal en ventana <= 30 días
+      tags: [Conglomerados]
+      security:
+        - KeycloakBearerAuth: []
+      responses:
+        '200':
+          description: Posibles conglomerados detectados automáticamente
+
+  /casos/{idCaso}/fase-5/reunion-cierre:
+    put:
+      summary: Registrar Reunión de Cierre de 7 puntos, Minuta, Línea de tiempo y Anexo VIII en Fase 5.1
+      tags: [Fase 5 - Cierre]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReunionCierreF5Request'
+      responses:
+        '200':
+          description: Cierre de investigación registrado; habilita Elegibilidad en Fase 1B
+
+  /casos/{idCaso}/cierre-directo:
+    post:
+      summary: Ejecutar cierre directo sin Fase 8 con motivo obligatorio (exclusivo SECRETARIADO_COORDINADOR)
+      tags: [Cierre]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CierreDirectoRequest'
+      responses:
+        '200':
+          description: Expediente cerrado directamente con motivo auditado
+
+  /casos/{idCaso}/fase-7/oficio:
+    put:
+      summary: Actualizar redacción del oficio Fase 7 manteniendo acciones protegidas contra edición directa
+      tags: [Fase 7 - Decisiones SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OficioFase7UpdateRequest'
+      responses:
+        '200':
+          description: Oficio actualizado manteniendo congruencia con acciones requeridas
+
+  /casos/{idCaso}/fase-7/oficio-escaneado:
+    post:
+      summary: Registrar documento escaneado firmado por Jefatura UVS en Fase 7
+      tags: [Fase 7 - Decisiones SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      responses:
+        '200':
+          description: Oficio escaneado vinculado al expediente
+
+  /casos/{idCaso}/fase-7/cerrar:
+    post:
+      summary: Cerrar Fase 7 (con acuerdos registrados) y notificar por correo a referentes destinatarios
+      tags: [Fase 7 - Decisiones SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      responses:
+        '200':
+          description: Caso avanza a Fase 8 (EN_SEGUIMIENTO_ACCIONES)
+
+  /casos/{idCaso}/acciones:
+    get:
+      summary: Listar acciones requeridas del caso (filtradas por referente en Fase 8)
+      tags: [Fase 8 - Seguimiento]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      responses:
+        '200':
+          description: Lista de acciones requeridas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AccionRequerida'
+    post:
+      summary: Crear o actualizar acción requerida individualizada con referente-institución responsable
+      tags: [Fase 1B - SRS]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccionRequeridaCreateRequest'
+      responses:
+        '201':
+          description: Acción requerida registrada
+
+  /casos/{idCaso}/acciones/{idAccion}/seguimientos:
+    post:
+      summary: Agregar informe de seguimiento ilimitado a una acción requerida en Fase 8
+      tags: [Fase 8 - Seguimiento]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+        - $ref: '#/components/parameters/IdAccion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeguimientoAccionCreateRequest'
+      responses:
+        '201':
+          description: Seguimiento registrado
+
+  /casos/{idCaso}/fase-8/solicitar-cierre:
+    post:
+      summary: Enviar cierre de acciones desde Fase 8 y notificar por correo al Analista SRS
+      tags: [Fase 8 - Seguimiento]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolicitarCierreFase8Request'
+      responses:
+        '200':
+          description: Caso pasa a EN_VALIDACION_CIERRE y correo enviado al Analista
+
+  /casos/{idCaso}/fase-9/resolver-cierre:
+    post:
+      summary: Resolver validación de cierre tras VoBo de SECRETARIADO_COORDINADOR (FAVORABLE o OBSERVADO)
+      tags: [Fase 9 - Validación Cierre]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolverCierreFase9Request'
+      responses:
+        '200':
+          description: Caso cerrado definitivamente o devuelto al referente en Fase 8
+
+  /ia/casos/{idCaso}/borrador-anexo-viii:
+    post:
+      summary: Generar borrador editable del Anexo VIII mediante Vertex AI (Backend-only)
+      tags: [Asistencia IA]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      responses:
+        '200':
+          description: Borrador estructurado generado con Vertex AI
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BorradorIAResponse'
+
+  /ia/casos/{idCaso}/borrador-anexo-oficio:
+    post:
+      summary: Generar tabla de agencias reguladoras y consolidado científico para anexo del oficio (Backend-only)
+      tags: [Asistencia IA]
+      security:
+        - KeycloakBearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdCaso'
+      responses:
+        '200':
+          description: Anexo de oficio generado con Vertex AI
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BorradorIAResponse'
 
   /usuarios:
     get:
@@ -156,7 +513,7 @@ paths:
 
   /establecimientos:
     get:
-      summary: Listar catálogo nacional de establecimientos MINSAL / ISSS
+      summary: Listar catálogo nacional SNIS (MINSAL, ISSS, FOSALUD, COSAM, ISBM, ISRI y privados)
       tags: [Catálogos]
       security:
         - KeycloakBearerAuth: []
@@ -180,6 +537,13 @@ components:
       schema:
         type: string
         example: ESAVI-2026-010
+    IdAccion:
+      name: idAccion
+      in: path
+      required: true
+      schema:
+        type: string
+        example: ACC-2026-001
 
   schemas:
     HealthResponse:
@@ -197,3 +561,295 @@ components:
           type: string
           format: date-time
           example: '2026-11-16T14:00:00Z'
+
+    EstadoFlujo:
+      type: string
+      enum:
+        - NUEVO
+        - NORMAL
+        - NOTIFICADO
+        - PENDIENTE_OFICIALIZAR
+        - EN_EVALUACION
+        - EN_ASIGNACION
+        - ASIGNADO_A_ERR
+        - EN_INVESTIGACION
+        - DEVUELTO_A_ERR
+        - CORREGIDO_POR_ERR
+        - CONSOLIDADO_ERR
+        - EN_REVISION_INSTITUCIONAL
+        - EN_REUNION_CIERRE_F5
+        - PENDIENTE_ELEGIBILIDAD_SRS
+        - DEVUELTO_A_INSTITUCIONAL
+        - EN_REVISION_SECRETARIADO
+        - APROBADO_PARA_COMITE
+        - EN_EVALUACION_COMITE
+        - DICTAMINADO
+        - EN_TOMA_DECISIONES_SRS
+        - EN_SEGUIMIENTO_ACCIONES
+        - EN_VALIDACION_CIERRE
+        - CIERRE_OBSERVADO
+        - CERRADO_DICTAMINADO
+        - CERRADO_DIRECTO
+        - CERRADO
+
+    EventoEsaviCatalogItem:
+      type: object
+      required: [codigo, nombreNormalizado, activo]
+      properties:
+        codigo:
+          type: string
+        nombreNormalizado:
+          type: string
+        categoria:
+          type: string
+        activo:
+          type: boolean
+
+    BitacoraNcaResponse:
+      type: object
+      required: [nca, analistaEmail, origen]
+      properties:
+        nca:
+          type: string
+        analistaEmail:
+          type: string
+        analistaNombre:
+          type: string
+        origen:
+          type: string
+          enum: [GOOGLE_SHEETS_NCA, MANUAL]
+
+    ActivarFase1BRequest:
+      type: object
+      required: [analistaEmail, origenAsignacion]
+      properties:
+        analistaEmail:
+          type: string
+        origenAsignacion:
+          type: string
+          enum: [GOOGLE_SHEETS_NCA, MANUAL]
+        coordinadorEmail:
+          type: string
+
+    SeccionFase1BNombre:
+      type: string
+      enum:
+        - brighton
+        - conglomerados
+        - evidencia_cientifica
+        - investigacion_regulatoria
+        - seguimiento_proceso
+        - elegibilidad
+        - resumen_conafav
+        - toma_decisiones_srs
+        - evaluacion_cierre
+
+    SeccionFase1BUpdate:
+      type: object
+      required: [estadoSeccion, datos]
+      properties:
+        estadoSeccion:
+          type: string
+          enum: [BORRADOR, LISTO_PARA_VOBO]
+        datos:
+          type: object
+          additionalProperties: true
+
+    VoBoRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [APROBADO_VOBO, OBSERVADO]
+        observacion:
+          type: string
+
+    Conglomerado:
+      type: object
+      required: [idCluster, distintivo, lote, producto, instituciones, casosIds, origen]
+      properties:
+        idCluster:
+          type: string
+        distintivo:
+          type: string
+        lote:
+          type: string
+        producto:
+          type: string
+        eventoPrincipal:
+          type: string
+        instituciones:
+          type: array
+          items:
+            type: string
+        casosIds:
+          type: array
+          items:
+            type: string
+        origen:
+          type: string
+          enum: [AUTO_ALERTA, MANUAL_INSTITUCIONAL, MULTI_SECRETARIADO]
+        fechaCreacion:
+          type: string
+          format: date-time
+
+    ConglomeradoCreateRequest:
+      type: object
+      required: [lote, producto, instituciones, casosIds, origen]
+      properties:
+        lote:
+          type: string
+        producto:
+          type: string
+        eventoPrincipal:
+          type: string
+        instituciones:
+          type: array
+          items:
+            type: string
+        casosIds:
+          type: array
+          items:
+            type: string
+        origen:
+          type: string
+          enum: [AUTO_ALERTA, MANUAL_INSTITUCIONAL, MULTI_SECRETARIADO]
+
+    ReunionCierreF5Request:
+      type: object
+      required: [fecha, asistentes, ordenDia7Puntos, minuta, lineaTiempo]
+      properties:
+        fecha:
+          type: string
+        asistentes:
+          type: array
+          items:
+            type: string
+        ordenDia7Puntos:
+          type: object
+          additionalProperties:
+            type: string
+        minuta:
+          type: string
+        lineaTiempo:
+          type: array
+          items:
+            type: object
+            properties:
+              fecha:
+                type: string
+              hora:
+                type: string
+              hito:
+                type: string
+              fuente:
+                type: string
+
+    CierreDirectoRequest:
+      type: object
+      required: [faseOrigen, motivo]
+      properties:
+        faseOrigen:
+          type: string
+        motivo:
+          type: string
+          minLength: 10
+
+    OficioFase7UpdateRequest:
+      type: object
+      required: [cuerpoRedaccionEditable]
+      properties:
+        cuerpoRedaccionEditable:
+          type: string
+        reunionReferentes:
+          type: object
+          additionalProperties: true
+
+    AccionRequerida:
+      type: object
+      required: [idAccion, idCaso, descripcion, referenteEmail, institucionResponsable, estado]
+      properties:
+        idAccion:
+          type: string
+        idCaso:
+          type: string
+        descripcion:
+          type: string
+        referenteEmail:
+          type: string
+        institucionResponsable:
+          type: string
+        estado:
+          type: string
+          enum: [PENDIENTE, EN_SEGUIMIENTO, CERRADA_REFERENTE, OBSERVADA_SRS, VALIDADA_CIERRE]
+        accionFinalCierre:
+          type: string
+        observacionCierreSrs:
+          type: string
+
+    AccionRequeridaCreateRequest:
+      type: object
+      required: [descripcion, referenteEmail, institucionResponsable]
+      properties:
+        descripcion:
+          type: string
+        referenteEmail:
+          type: string
+        institucionResponsable:
+          type: string
+
+    SeguimientoAccionCreateRequest:
+      type: object
+      required: [resumenActividad, fechaActividad, personalApoyo]
+      properties:
+        resumenActividad:
+          type: string
+        fechaActividad:
+          type: string
+        personalApoyo:
+          type: string
+        evidenciaUrl:
+          type: string
+
+    SolicitarCierreFase8Request:
+      type: object
+      required: [accionesFinales]
+      properties:
+        accionesFinales:
+          type: array
+          items:
+            type: object
+            required: [idAccion, accionFinalCierre]
+            properties:
+              idAccion:
+                type: string
+              accionFinalCierre:
+                type: string
+
+    ResolverCierreFase9Request:
+      type: object
+      required: [dictamen]
+      properties:
+        dictamen:
+          type: string
+          enum: [FAVORABLE, OBSERVADO]
+        requerimientosAdicionales:
+          type: string
+        accionesObservadasIds:
+          type: array
+          items:
+            type: string
+
+    BorradorIAResponse:
+      type: object
+      required: [modelo, generadoEn, contenido]
+      properties:
+        modelo:
+          type: string
+        generadoEn:
+          type: string
+          format: date-time
+        contenido:
+          type: object
+          additionalProperties: true

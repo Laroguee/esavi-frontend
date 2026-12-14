@@ -1,5 +1,5 @@
 import { useForm, Controller } from 'react-hook-form';
-import { Box, Paper, Typography, TextField, Button, Checkbox, FormControlLabel, FormGroup, CircularProgress, Alert } from '@mui/material';
+import { Box, Paper, Typography, TextField, Button, Checkbox, FormControlLabel, FormGroup, FormHelperText, CircularProgress, Alert } from '@mui/material';
 import SaveIcon from '@mui/icons-material/Save';
 import ChecklistRtlIcon from '@mui/icons-material/ChecklistRtl';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -10,9 +10,41 @@ import { getDoc, doc } from 'firebase/firestore';
 import { db } from '../../../config/firebase';
 import { useReactToPrint } from 'react-to-print';
 import { useRef, useState, useEffect } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as z from 'zod';
 import { useFormAutoSave } from '../../../hooks/useFormAutoSave';
+import { useScrollToError } from '../../../hooks/useScrollToError';
 import AutoSaveBadge from '../../../components/common/AutoSaveBadge';
 import DraftRecoveryModal from '../../../components/common/DraftRecoveryModal';
+import ValidationSummaryBanner from '../../../components/common/ValidationSummaryBanner';
+
+const requiredLogisticaCheck = z.boolean().refine((v) => v === true, {
+  message: 'Debe confirmar este requisito logístico antes de finalizar'
+});
+
+const anexoIIISchema = z.object({
+  chk_1: requiredLogisticaCheck,
+  chk_2: requiredLogisticaCheck,
+  chk_3: requiredLogisticaCheck,
+  chk_4: requiredLogisticaCheck,
+  chk_5: requiredLogisticaCheck,
+  chk_6: requiredLogisticaCheck,
+  chk_7: requiredLogisticaCheck,
+  observaciones: z.string().max(1500, 'Máximo 1500 caracteres').optional(),
+});
+
+type AnexoIIIFormValues = z.infer<typeof anexoIIISchema>;
+
+const FIELD_LABELS_III: Record<string, string> = {
+  chk_1: '1. Zona geográfica, acceso y riesgos de seguridad',
+  chk_2: '2. Planificación de actividades',
+  chk_3: '3. Identificación adecuada del equipo',
+  chk_4: '4. Mecanismos de comunicación',
+  chk_5: '5. Medios de transporte coordinados',
+  chk_6: '6. Equipos electrónicos móviles o formularios en papel',
+  chk_7: '7. Material necesario para toma de muestras / análisis',
+  observaciones: 'Observaciones de seguridad y transporte',
+};
 
 const checklistOficial = [
   { id: 'chk_1', text: 'Identifique la zona geográfica y conozca las condiciones ambientales, de acceso o comunicación y los riesgos de seguridad.' },
@@ -60,7 +92,8 @@ export default function AnexoIII_Logistica() {
     documentTitle: `Anexo_III_Logistica_${id}`,
   });
 
-  const { control, handleSubmit, reset, watch, getValues } = useForm({
+  const { control, handleSubmit, reset, watch, getValues, formState: { errors } } = useForm<AnexoIIIFormValues>({
+    resolver: zodResolver(anexoIIISchema),
     defaultValues: {
       chk_1: false, chk_2: false, chk_3: false, chk_4: false,
       chk_5: false, chk_6: false, chk_7: false,
@@ -76,7 +109,7 @@ export default function AnexoIII_Logistica() {
     restoreDraft,
     discardDraft,
     clearDraft,
-  } = useFormAutoSave({
+  } = useFormAutoSave<AnexoIIIFormValues>({
     idCaso: id,
     tipoAnexo: 'ANEXO_III',
     watch,
@@ -85,6 +118,8 @@ export default function AnexoIII_Logistica() {
     enabled: !effectiveViewMode && !!id,
     debounceMs: 1500,
   });
+
+  const { scrollToFirstError, handleFieldClick } = useScrollToError();
 
   useEffect(() => {
     async function loadData() {
@@ -131,7 +166,7 @@ export default function AnexoIII_Logistica() {
     loadData();
   }, [id, isViewMode, reset, setSearchParams]);
 
-  const onSubmit = async (data: any) => {
+  const onSubmit = async (data: AnexoIIIFormValues) => {
     if (!canEdit) {
       alert("Acceso denegado: El llenado del Anexo III corresponde exclusivamente al Referente Clínico / ERR Local.");
       return;
@@ -182,7 +217,7 @@ export default function AnexoIII_Logistica() {
   }
 
   return (
-    <Box component="form" onSubmit={handleSubmit(onSubmit)} sx={{ maxWidth: 800, margin: 'auto', pb: 8, pt: 2 }}>
+    <Box component="form" onSubmit={handleSubmit(onSubmit, (errs) => scrollToFirstError(errs))} sx={{ maxWidth: 800, margin: 'auto', pb: 8, pt: 2 }}>
 
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'center' }, mb: 3, gap: 2 }}>
         <Typography variant="h4" color="primary" sx={{ fontWeight: 'bold' }}>
@@ -198,6 +233,12 @@ export default function AnexoIII_Logistica() {
           </Button>
         </Box>
       </Box>
+
+      <ValidationSummaryBanner
+        errors={errors}
+        fieldLabels={FIELD_LABELS_III}
+        onFieldClick={handleFieldClick}
+      />
 
       <DraftRecoveryModal
         open={hasDraftAvailable}
@@ -233,16 +274,32 @@ export default function AnexoIII_Logistica() {
               {checklistOficial.map((item) => (
                 <Controller
                   key={item.id}
-                  name={item.id as any}
+                  name={item.id as keyof AnexoIIIFormValues}
                   control={control}
-                  render={({ field }) => {
-                    const isChecked = field.value === true || field.value === "true" || field.value === "TRUE";
+                  render={({ field, fieldState }) => {
+                    const isChecked = Boolean(field.value);
                     return (
-                      <FormControlLabel
-                        control={<Checkbox name={field.name} checked={isChecked} onChange={(e) => field.onChange(e.target.checked)} color="primary" />}
-                        label={<Typography variant="body2">{item.text}</Typography>}
-                        sx={{ alignItems: 'flex-start', m: 0, p: 1, bgcolor: isChecked ? '#e8f5e9' : 'transparent', borderRadius: 1, transition: '0.2s' }}
-                      />
+                      <Box
+                        sx={{
+                          p: 1,
+                          borderRadius: 1,
+                          bgcolor: isChecked ? '#e8f5e9' : fieldState.error ? '#ffebee' : 'transparent',
+                          border: fieldState.error ? '1px solid' : '1px solid transparent',
+                          borderColor: fieldState.error ? 'error.light' : 'transparent',
+                          transition: '0.2s',
+                        }}
+                      >
+                        <FormControlLabel
+                          control={<Checkbox name={field.name} checked={isChecked} onChange={(e) => field.onChange(e.target.checked)} color="primary" />}
+                          label={<Typography variant="body2">{item.text}</Typography>}
+                          sx={{ alignItems: 'flex-start', m: 0 }}
+                        />
+                        {fieldState.error && (
+                          <FormHelperText error sx={{ ml: 4 }}>
+                            {fieldState.error.message}
+                          </FormHelperText>
+                        )}
+                      </Box>
                     );
                   }}
                 />
@@ -250,13 +307,15 @@ export default function AnexoIII_Logistica() {
             </FormGroup>
 
             <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 'bold' }}>Observaciones de seguridad y transporte</Typography>
-            <Controller name="observaciones" control={control} render={({ field }) => (
+            <Controller name="observaciones" control={control} render={({ field, fieldState }) => (
               <TextField
                 {...field}
                 fullWidth
                 multiline
                 rows={3}
                 size="small"
+                error={!!fieldState.error}
+                helperText={fieldState.error?.message}
                 placeholder="Ej. Vehículo asignado placa Nacional-123. Zonas con señal celular intermitente..."
               />
             )} />

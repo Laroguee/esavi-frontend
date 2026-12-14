@@ -76,6 +76,8 @@ const notificacionSchema = z.object({
   })).optional(),
 
   // D. Reacciones (ESAVI)
+  eventoPrincipal: z.string().min(1, "Seleccione el evento ESAVI principal"),
+  eventoPrincipalOtro: z.string().optional(),
   fechaInicioReaccion: z.string().min(1, "Campo obligatorio"),
   horaInicioReaccion: z.string().optional(),
   fechaFinReaccion: z.string().optional(),
@@ -91,18 +93,25 @@ const notificacionSchema = z.object({
   viaAdministracion: z.string().optional(),
   dosisYPosologia: z.string().optional(),
   correoNotificador: z.string().optional(),
+}).superRefine((val, ctx) => {
+  if (val.eventoPrincipal === 'Otro' && (!val.eventoPrincipalOtro || val.eventoPrincipalOtro.trim().length < 3)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['eventoPrincipalOtro'],
+      message: 'Especifique el evento ESAVI principal'
+    });
+  }
 });
 
 type NotificacionFormValues = z.infer<typeof notificacionSchema>;
 
 const CRITERIOS_GRAVEDAD = [
+  "Muerte",
   "Puso en peligro su vida",
-  "Causó hospitalización",
-  "Prolongó hospitalización",
-  "Incapacidad persistente",
-  "Mortal",
-  "Anomalía congénita",
-  "Otro"
+  "Causó o prolongó hospitalización",
+  "Discapacidad persistente o significativa",
+  "Anomalía congénita o muerte fetal",
+  "Aborto"
 ];
 
 interface NotificacionInicialProps {
@@ -116,7 +125,7 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
   const navigate = useNavigate();
   const crearCaso = useCasesStore(state => state.crearCaso);
   const { userEmail, userEstablecimiento, userInstitucionMacro, currentRole, userName } = useAuthStore();
-  const { establecimientos } = useCatalogStore();
+  const { establecimientos, eventosEsavi } = useCatalogStore();
 
   const { control, handleSubmit, watch, reset, setValue } = useForm<NotificacionFormValues>({
     resolver: zodResolver(notificacionSchema),
@@ -128,6 +137,7 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
       pesoKg: 0, alturaCm: 0, padeceOtrasEnfermedades: false, nombreEnfermedad: '', fechaDiagnostico: '', pacienteDUI: '', pacienteDireccion: '', pacienteResponsable: '',
       nombreVacuna: '', fechaAdministracion: '', horaAdministracion: '', dosisAdministradas: '', lote: '', fabricante: '', fechaCaducidad: '', sitioAnatomico: '', establecimientoVacunacion: '', medidasTomadas: '', viaAdministracion: '', dosisYPosologia: '',
       medicamentosConcomitantes: [],
+      eventoPrincipal: '', eventoPrincipalOtro: '',
       fechaInicioReaccion: '', horaInicioReaccion: '', fechaFinReaccion: '', sintomasReaccion: '', eventoGravedad: '', criterioGravedad: [], desenlace: '', tratamientoRecibido: '', antecedentesMedicosRelevantes: '', observacionesAdicionales: ''
     }
   });
@@ -168,7 +178,11 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
     if (casoIdEdit) {
       const caso = casos.find(c => c.id === casoIdEdit);
       if (caso && caso.datosFase1) {
-        reset(caso.datosFase1);
+        reset({
+          ...caso.datosFase1,
+          eventoPrincipal: caso.datosFase1.eventoPrincipal || caso.eventoPrincipal || '',
+          eventoPrincipalOtro: caso.datosFase1.eventoPrincipalOtro || caso.eventoPrincipalOtro || '',
+        });
       }
     }
   }, [casoIdEdit, casos, reset]);
@@ -176,6 +190,7 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
   const fileInputRef = useRef<HTMLInputElement>(null);
   const padeceOtrasEnfermedades = watch('padeceOtrasEnfermedades');
   const eventoGravedad = watch('eventoGravedad');
+  const eventoPrincipalWatch = watch('eventoPrincipal');
 
   const procesarPDF = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -446,8 +461,9 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
     const idCasoNuevo = await generarNuevoIdCaso(anioActual);
     
     const estabSeleccionado = establecimientos.find(e => e.nombre === data.establecimientoNotificador);
+    const institucionMacroCaso = estabSeleccionado?.institucionMacro || userInstitucionMacro || 'MINSAL';
     
-    // 1. Preparar Payload para Google Sheets
+    // 1. Preparar Payload para Google Sheets / Firestore
     const payload = {
       tabla: 'EXPEDIENTES',
       datos: {
@@ -461,6 +477,9 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
         tiene_evidencias: true,
         establecimiento_notificador: data.establecimientoNotificador || '',
         id_establecimiento: estabSeleccionado ? estabSeleccionado.id : '',
+        institucion_macro: institucionMacroCaso,
+        evento_principal: data.eventoPrincipal || '',
+        evento_principal_otro: data.eventoPrincipal === 'Otro' ? (data.eventoPrincipalOtro || '') : '',
         // Nuevos campos de Noti-FACEDRA integrados a la tabla principal
         numero_notificacion: data.numeroNotificacionFacedra || '',
         es_seguimiento: data.esSeguimiento === true,
@@ -541,12 +560,17 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
       paciente: data.nombrePaciente,
       establecimiento: data.establecimientoNotificador,
       id_establecimiento: estabSeleccionado ? estabSeleccionado.id : undefined,
+      institucionMacro: institucionMacroCaso,
       vacuna: data.nombreVacuna,
+      lote: data.lote || '',
+      eventoPrincipal: data.eventoPrincipal || '',
+      eventoPrincipalOtro: data.eventoPrincipal === 'Otro' ? (data.eventoPrincipalOtro || '') : '',
+      clusterIds: [],
       numeroNotificacionFacedra: data.numeroNotificacionFacedra || '',
       esSeguimiento: data.esSeguimiento === true,
       establecimientoVacunacion: data.establecimientoVacunacion || '',
       medicamentosConcomitantes: data.medicamentosConcomitantes || [],
-      fase: 'Fase 1: Notificación',
+      fase: 'Fase 1A: Información General',
       estadoFlujo: 'NUEVO' as const,
       riesgo: 'Sin clasificar',
       fecha: new Date().toISOString(),
@@ -595,7 +619,7 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
       {!isModal && (
         <Box sx={{ mb: 5, textAlign: 'center' }}>
           <Typography variant="h4" color="primary" sx={{ fontWeight: '800', mb: 1 }}>
-            Formulario de Notificación Inicial ESAVI
+            Fase 1A: Información General del Caso (Notificación ESAVI)
           </Typography>
           <Typography variant="body1" color="text.secondary">
             Registro primario de Eventos Supuestamente Atribuibles a la Vacunación o Inmunización.
@@ -632,6 +656,51 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
         </Box>
         <Box sx={{ p: { xs: 2, md: 4 } }}>
           <Grid container spacing={3}>
+            <Grid size={{ xs: 12, md: eventoPrincipalWatch === 'Otro' ? 6 : 12 }}>
+              <Controller
+                name="eventoPrincipal"
+                control={control}
+                render={({ field, fieldState }) => (
+                  <Autocomplete
+                    freeSolo={false}
+                    options={eventosEsavi.filter(e => e.activo).map(e => e.nombreNormalizado)}
+                    value={field.value || null}
+                    onChange={(_, val) => field.onChange(val || '')}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        fullWidth
+                        required
+                        label="Evento ESAVI Principal (Término Normalizado)"
+                        placeholder="Seleccione el evento principal para vigilancia y clústeres..."
+                        error={!!fieldState.error}
+                        helperText={fieldState.error?.message || 'Utilizado para detección automática de conglomerados junto con lote y ventana de 30 días.'}
+                      />
+                    )}
+                  />
+                )}
+              />
+            </Grid>
+
+            {eventoPrincipalWatch === 'Otro' && (
+              <Grid size={{ xs: 12, md: 6 }}>
+                <Controller
+                  name="eventoPrincipalOtro"
+                  control={control}
+                  render={({ field, fieldState }) => (
+                    <TextField
+                      {...field}
+                      fullWidth
+                      required
+                      label="Especifique otro evento ESAVI"
+                      error={!!fieldState.error}
+                      helperText={fieldState.error?.message}
+                    />
+                  )}
+                />
+              </Grid>
+            )}
+
             <Grid size={{ xs: 12, md: 4 }}>
               <Controller name="numeroNotificacionFacedra" control={control} render={({ field, fieldState }) => (
                 <TextField {...field} fullWidth label="Nº de Notificación FACEDRA (ej. NCA107211)" placeholder="Ej: NCA107211" 
@@ -1041,6 +1110,51 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
         </Box>
         <Box sx={{ p: { xs: 2, md: 4 } }}>
           <Grid container spacing={3}>
+            <Grid size={{ xs: 12, md: eventoPrincipalWatch === 'Otro' ? 6 : 12 }}>
+              <Controller
+                name="eventoPrincipal"
+                control={control}
+                render={({ field, fieldState }) => (
+                  <Autocomplete
+                    freeSolo={false}
+                    options={eventosEsavi.filter(e => e.activo).map(e => e.nombreNormalizado)}
+                    value={field.value || null}
+                    onChange={(_, val) => field.onChange(val || '')}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        fullWidth
+                        required
+                        label="Evento ESAVI Principal (Término Normalizado)"
+                        placeholder="Seleccione el evento principal para vigilancia y clústeres..."
+                        error={!!fieldState.error}
+                        helperText={fieldState.error?.message || 'Utilizado para detección automática de conglomerados junto con lote y ventana de 30 días.'}
+                      />
+                    )}
+                  />
+                )}
+              />
+            </Grid>
+
+            {eventoPrincipalWatch === 'Otro' && (
+              <Grid size={{ xs: 12, md: 6 }}>
+                <Controller
+                  name="eventoPrincipalOtro"
+                  control={control}
+                  render={({ field, fieldState }) => (
+                    <TextField
+                      {...field}
+                      fullWidth
+                      required
+                      label="Especifique otro evento ESAVI"
+                      error={!!fieldState.error}
+                      helperText={fieldState.error?.message}
+                    />
+                  )}
+                />
+              </Grid>
+            )}
+
             <Grid size={{ xs: 12, md: 4 }}>
               <Controller name="fechaInicioReaccion" control={control} render={({ field, fieldState }) => (
                 <TextField {...field} fullWidth type="date" label="Fecha inicio de reacción" required 
@@ -1077,7 +1191,7 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
                   <FormControl component="fieldset" sx={{ mt: 1, p: 2, border: '1px solid #e0e0e0', borderRadius: 1, bgcolor: '#fff3e0' }}>
                     <FormLabel component="legend" sx={{ fontWeight: 'bold', color: 'text.primary' }}>Criterios de Gravedad (Seleccione los que apliquen)</FormLabel>
                     <FormGroup row>
-                      {CRITERIOS_GRAVEDAD.map((criterio) => (
+                      {Array.from(new Set([...CRITERIOS_GRAVEDAD, ...(field.value || [])])).map((criterio) => (
                         <FormControlLabel
                           key={criterio}
                           control={

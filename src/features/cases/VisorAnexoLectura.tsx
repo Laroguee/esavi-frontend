@@ -41,14 +41,24 @@ export default function VisorAnexoLectura({ dataString, titulo }: VisorAnexoLect
     if (value === null || value === undefined || value === '') {
       return <Typography variant="body2" color="text.secondary"><em>N/A</em></Typography>;
     }
+    if (typeof value === 'string') {
+      const upper = value.trim().toUpperCase();
+      if (upper === 'C') return <Chip size="small" label="C — Cumple" color="success" />;
+      if (upper === 'NC') return <Chip size="small" label="NC — No Cumple" color="error" />;
+      if (upper === 'NA') return <Chip size="small" label="NA — No Aplica" color="default" />;
+      if (upper === 'NE') return <Chip size="small" label="NE — No Evaluable" color="warning" />;
+    }
     if (Array.isArray(value)) {
-      if (value.length > 0 && typeof value[0] === 'object') {
+      if (value.length === 0) {
+        return <Typography variant="body2" color="text.secondary"><em>N/A</em></Typography>;
+      }
+      if (typeof value[0] === 'object') {
         return (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mt: 1 }}>
             {value.map((item, i) => (
               <Box key={i} sx={{ bgcolor: 'white', p: 1, borderRadius: 1, border: '1px solid #ddd' }}>
                 {Object.entries(item).map(([k, v]) => (
-                  <Typography key={k} variant="body2"><strong>{formatearLlave(k)}:</strong> {String(v)}</Typography>
+                  <Typography key={k} variant="body2"><strong>{formatearLlave(k)}:</strong> {String(v || '—')}</Typography>
                 ))}
               </Box>
             ))}
@@ -58,7 +68,19 @@ export default function VisorAnexoLectura({ dataString, titulo }: VisorAnexoLect
       return <Typography variant="body2">{value.join(', ')}</Typography>;
     }
     if (typeof value === 'object') {
-      return <Typography variant="body2">{JSON.stringify(value)}</Typography>;
+      const entries = Object.entries(value);
+      if (entries.length === 0) {
+        return <Typography variant="body2" color="text.secondary"><em>N/A</em></Typography>;
+      }
+      return (
+        <Box sx={{ bgcolor: 'white', p: 1, borderRadius: 1, border: '1px solid #ddd', mt: 0.5 }}>
+          {entries.map(([k, v]) => (
+            <Typography key={k} variant="body2">
+              <strong>{formatearLlave(k)}:</strong> {String(v ?? '—')}
+            </Typography>
+          ))}
+        </Box>
+      );
     }
     return <Typography variant="body2">{String(value)}</Typography>;
   };

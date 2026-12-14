@@ -11,11 +11,10 @@ import BlockIcon from '@mui/icons-material/Block';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import HealthAndSafetyIcon from '@mui/icons-material/HealthAndSafety';
 import LockResetIcon from '@mui/icons-material/LockReset';
-import { type MockUser } from '../../store/useAuthStore';
+import { type MockUser, type SubRoleSRS } from '../../store/useAuthStore';
 import { useCatalogStore, type Establecimiento } from '../../store/useCatalogStore';
 import { listarUsuarios, crearUsuario, editarUsuario, crearEstablecimiento, editarEstablecimiento, listarEstablecimientos, enviarCorreoRestablecimiento } from '../../services/adminService';
-
-const MACRO_INSTITUCIONES = ['MINSAL', 'ISSS', 'FOSALUD', 'SRS', 'Sanidad Militar'];
+import { MACRO_INSTITUCIONES_SNIS } from '../../config/eventosEsaviCatalog';
 
 interface TabPanelProps { children?: React.ReactNode; index: number; value: number; }
 function TabPanel(props: TabPanelProps) {
@@ -269,12 +268,17 @@ export default function ModuloAdministracion() {
                         <TableCell>{user.dui || 'N/A'}</TableCell>
                         <TableCell>{user.email}</TableCell>
                         <TableCell>
-                          <Chip 
-                            label={String(user.role).replace('_', ' ')} 
-                            size="small" 
-                            color={String(user.role).includes('INSTITUCIONAL') || user.role === 'SECRETARIADO' ? 'primary' : 'default'}
-                            variant={isActive ? 'filled' : 'outlined'} 
-                          />
+                          <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+                            <Chip 
+                              label={String(user.role).replace('_', ' ')} 
+                              size="small" 
+                              color={String(user.role).includes('INSTITUCIONAL') || user.role === 'SECRETARIADO' ? 'primary' : 'default'}
+                              variant={isActive ? 'filled' : 'outlined'}
+                            />
+                            {user.role === 'SECRETARIADO' && user.subRoleSRS && (
+                              <Chip label={user.subRoleSRS} size="small" color="secondary" variant="outlined" />
+                            )}
+                          </Box>
                         </TableCell>
                         <TableCell>
                           <Chip label={user.institucionMacro || 'N/A'} size="small" variant="outlined" />
@@ -284,6 +288,11 @@ export default function ModuloAdministracion() {
                           <Tooltip title="Editar Usuario">
                             <IconButton color="primary" size="small" onClick={() => handleEdit(user.email)}>
                               <EditIcon fontSize="small" />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Restablecer Contraseña (Correo)">
+                            <IconButton color="warning" size="small" onClick={() => handleOpenReset(user)}>
+                              <LockResetIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
                           <Tooltip title={isActive ? "Desactivar Acceso" : "Usuario Desactivado, Click para Activar"}>
@@ -361,6 +370,27 @@ export default function ModuloAdministracion() {
         </Box>
       </Paper>
 
+      {/* MODAL RESTABLECER CONTRASEÑA */}
+      <Dialog open={!!resetUser} onClose={() => !resetLoading && setResetUser(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>Restablecer Contraseña</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" sx={{ mb: 2 }}>
+            Se enviará un correo de restablecimiento de contraseña a: <strong>{resetUser?.email}</strong>
+          </Typography>
+          {resetFeedback && (
+            <Alert severity={resetFeedback.type} sx={{ mt: 1 }}>
+              {resetFeedback.msg}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setResetUser(null)} disabled={resetLoading}>Cerrar</Button>
+          <Button variant="contained" color="warning" onClick={handleSendResetEmail} disabled={resetLoading}>
+            {resetLoading ? <CircularProgress size={20} /> : 'Enviar Correo'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       {/* MODAL NUEVO/EDITAR USUARIO */}
       <Dialog open={openModal} onClose={() => setOpenModal(false)} maxWidth="sm" fullWidth>
         <DialogTitle>{isEdit ? 'Editar Usuario' : 'Nuevo Usuario'}</DialogTitle>
@@ -394,7 +424,14 @@ export default function ModuloAdministracion() {
             <Grid size={{ xs: 12 }}>
               <TextField 
                 select fullWidth size="small" label="Rol del Sistema" 
-                value={formData.role || ''} onChange={(e) => setFormData({...formData, role: e.target.value as any})}
+                value={formData.role || ''} onChange={(e) => {
+                  const newRole = e.target.value as any;
+                  setFormData({
+                    ...formData,
+                    role: newRole,
+                    subRoleSRS: newRole === 'SECRETARIADO' ? (formData.subRoleSRS || 'ANALISTA') : undefined
+                  });
+                }}
               >
                 <MenuItem value="ESAVI_LOCAL">ESAVI Local (Clínico)</MenuItem>
                 <MenuItem value="INMUNO_LOCAL">Inmunizaciones Local</MenuItem>
@@ -402,19 +439,36 @@ export default function ModuloAdministracion() {
                 <MenuItem value="ESAVI_INSTITUCIONAL">ESAVI Nivel Central</MenuItem>
                 <MenuItem value="INMUNO_INSTITUCIONAL">Inmunizaciones Central</MenuItem>
                 <MenuItem value="EPIDEMIO_INSTITUCIONAL">Epidemiología Central</MenuItem>
-                <MenuItem value="SECRETARIADO">Secretariado (Coordinador, Analista, Apoyo)</MenuItem>
-                <MenuItem value="COMITE_EXTERNO">Comitéé Externo</MenuItem>
+                <MenuItem value="SECRETARIADO">Secretariado SRS</MenuItem>
+                <MenuItem value="COMITE_EXTERNO">CONAFAV (Comité Nacional de Farmacovigilancia de Vacunas)</MenuItem>
                 <MenuItem value="OBSERVADOR_EPIDEMIO">Observador Permanente (Epidemiología)</MenuItem>
                 <MenuItem value="OBSERVADOR_INMUNO">Observador Permanente (Inmunizaciones)</MenuItem>
               </TextField>
             </Grid>
+            {formData.role === 'SECRETARIADO' && (
+              <Grid size={{ xs: 12 }}>
+                <TextField
+                  select
+                  fullWidth
+                  size="small"
+                  label="Subperfil Operativo SRS"
+                  value={formData.subRoleSRS || ''}
+                  onChange={(e) => setFormData({ ...formData, subRoleSRS: e.target.value as SubRoleSRS })}
+                  helperText="Define permisos en Fase 1B, VoBo y buzón [REGULATORIO]"
+                >
+                  <MenuItem value="COORDINADOR">Secretariado Coordinador / Coordinador Nacional de Farmacovigilancia</MenuItem>
+                  <MenuItem value="ANALISTA">Secretariado Analista Médico</MenuItem>
+                  <MenuItem value="APOYO">Secretariado Apoyo (Solo Lectura)</MenuItem>
+                </TextField>
+              </Grid>
+            )}
             <Grid size={{ xs: 12, sm: 6 }}>
               <TextField 
                 select fullWidth size="small" label="Macro-Institución" 
                 value={formData.institucionMacro || ''} 
                 onChange={(e) => setFormData({...formData, institucionMacro: e.target.value, establecimiento: ''})}
               >
-                {MACRO_INSTITUCIONES.map(inst => (
+                {MACRO_INSTITUCIONES_SNIS.map(inst => (
                   <MenuItem key={inst} value={inst}>{inst}</MenuItem>
                 ))}
               </TextField>
@@ -481,7 +535,7 @@ export default function ModuloAdministracion() {
                 select fullWidth size="small" label="Institución Rectora" 
                 value={estabData.institucionMacro || ''} onChange={(e) => setEstabData({...estabData, institucionMacro: e.target.value})}
               >
-                {MACRO_INSTITUCIONES.map(inst => (
+                {MACRO_INSTITUCIONES_SNIS.map(inst => (
                   <MenuItem key={inst} value={inst}>{inst}</MenuItem>
                 ))}
               </TextField>

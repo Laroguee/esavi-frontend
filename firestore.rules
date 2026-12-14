@@ -85,6 +85,103 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow write: if isAuthenticated() && (getUserRole() == 'SECRETARIADO' || getUserRole() == 'ADMIN');
     }
+
+    // Conglomerados / Clústeres de casos ESAVI
+    match /CONGLOMERADOS/{clusterId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && (
+        getUserRole() == 'ESAVI_INSTITUCIONAL' ||
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+      allow delete: if isAuthenticated() && (getUserRole() == 'SECRETARIADO' || getUserRole() == 'ADMIN');
+    }
+
+    // Catálogo normalizado de eventos ESAVI
+    match /CATALOGO_EVENTOS_ESAVI/{eventoId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && (getUserRole() == 'SECRETARIADO' || getUserRole() == 'ADMIN');
+    }
+
+    // Informe interno confidencial Fase 1B (exclusivo Secretariado SRS)
+    match /INFORME_SRS_1B/{casoId} {
+      allow read, write: if isAuthenticated() && (
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+    }
+
+    // Colecciones de cierre Fase 5.1 (Reunión de 7 puntos y Anexo VIII)
+    match /REUNION_CIERRE_F5/{casoId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && (
+        getUserRole() == 'ESAVI_INSTITUCIONAL' ||
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+    }
+
+    match /ANEXO_VIII_INFORME/{casoId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && (
+        getUserRole() == 'ESAVI_INSTITUCIONAL' ||
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+    }
+
+    // Colecciones Fases 7, 8 y 9 (Oficios SRS, Acciones Requeridas y Seguimientos)
+    match /OFICIOS_DECISION_F7/{casoId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && (
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+    }
+
+    match /ACCIONES_REQUERIDAS/{accionId} {
+      allow read: if isAuthenticated();
+      allow create, delete: if isAuthenticated() && (
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+      allow update: if isAuthenticated() && (
+        getUserRole() == 'ESAVI_INSTITUCIONAL' ||
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+    }
+
+    match /SEGUIMIENTOS_ACCION/{segId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isAuthenticated() && (
+        getUserRole() == 'ESAVI_INSTITUCIONAL' ||
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+      allow delete: if isAuthenticated() && (
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+    }
+
+    match /REPORTES_SITUACION/{casoId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated() && (
+        getUserRole() == 'ESAVI_INSTITUCIONAL' ||
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+    }
+
+    // Cola de correos transaccionales
+    match /COLA_NOTIFICACIONES_EMAIL/{mailId} {
+      allow create: if isAuthenticated();
+      allow read, update: if isAuthenticated() && (
+        getUserRole() == 'SECRETARIADO' ||
+        getUserRole() == 'ADMIN'
+      );
+    }
   }
 }
 

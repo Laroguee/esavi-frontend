@@ -8,12 +8,15 @@ export type Role =
   | 'SECRETARIADO' | 'COMITE_EXTERNO' | 'ERR'
   | 'OBSERVADOR_EPIDEMIO' | 'OBSERVADOR_INMUNO';
 
+export type SubRoleSRS = 'COORDINADOR' | 'ANALISTA' | 'APOYO';
+
 export interface MockUser {
   id?: number;
   dui?: string;
   email: string;
   password?: string;
   role: Role;
+  subRoleSRS?: SubRoleSRS;
   name: string;
   institucionMacro: string;
   establecimiento: string;
@@ -24,6 +27,7 @@ export interface MockUser {
 interface AuthState {
   isAuthenticated: boolean;
   currentRole: Role | null;
+  userSubRoleSRS: SubRoleSRS | null;
   userEmail: string | null;
   userName: string | null;
   userEstablecimiento: string | null;
@@ -51,6 +55,7 @@ export const useAuthStore = create<AuthState>()(
     (set) => ({
       isAuthenticated: false,
       currentRole: null,
+      userSubRoleSRS: null,
       userEmail: null,
       userName: null,
       userEstablecimiento: null,
@@ -61,6 +66,7 @@ export const useAuthStore = create<AuthState>()(
       setSession: (user: MockUser) => set({
         isAuthenticated: true,
         currentRole: user.role,
+        userSubRoleSRS: user.role === 'SECRETARIADO' ? (user.subRoleSRS || null) : null,
         userEmail: user.email,
         userName: user.name,
         userEstablecimiento: user.establecimiento,
@@ -93,6 +99,7 @@ export const useAuthStore = create<AuthState>()(
         set({ 
           isAuthenticated: false, 
           currentRole: null, 
+          userSubRoleSRS: null,
           userEmail: null, 
           userName: null,
           userEstablecimiento: null,

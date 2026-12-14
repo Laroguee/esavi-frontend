@@ -18,6 +18,7 @@ export default function AsignacionERR() {
   const { establecimientos } = useCatalogStore();
   const avanzarCaso = useCasesStore(state => state.avanzarCaso);
   const asignarMiembrosERR = useCasesStore(state => state.asignarMiembrosERR);
+  const guardarEquipoCoordinadorNacionalStore = useCasesStore(state => state.guardarEquipoCoordinadorNacionalStore);
   const casoActual = useCasesStore(state => state.casos.find(c => c.id === id));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [usuariosBD, setUsuariosBD] = useState<MockUser[]>([]);
@@ -67,6 +68,13 @@ export default function AsignacionERR() {
   // Detección de nivel de riesgo
   const riesgoStr = casoActual?.riesgo?.toUpperCase() || '';
   const esRiesgoAlto = riesgoStr.includes('ALTO') || riesgoStr.includes('CRÍTICO') || riesgoStr.includes('CRITICO') || riesgoStr.includes('NACIONAL');
+  const esRiesgoCritico = riesgoStr.includes('CRÍTICO') || riesgoStr.includes('CRITICO') || riesgoStr.includes('NACIONAL');
+
+  // Equipo Coordinador Nacional (POE — casos Críticos)
+  const [nacSRS, setNacSRS] = useState(casoActual?.equipoCoordinadorNacional?.representanteSRS || '');
+  const [nacDI, setNacDI] = useState(casoActual?.equipoCoordinadorNacional?.representanteDI || '');
+  const [nacDE, setNacDE] = useState(casoActual?.equipoCoordinadorNacional?.representanteDE || '');
+  const [nacRefNoPerm, setNacRefNoPerm] = useState(casoActual?.equipoCoordinadorNacional?.referenteNoPermanente || '');
 
   const { control, handleSubmit, watch, setValue, reset, getValues } = useForm({
     defaultValues: {
@@ -259,6 +267,16 @@ export default function AsignacionERR() {
 
       // Guardar en Store con la nueva firma
       asignarMiembrosERR(id, nuevosMiembros, equipoERR, fechaAsignacion);
+
+      if (esRiesgoCritico) {
+        await guardarEquipoCoordinadorNacionalStore(id, {
+          activo: true,
+          representanteSRS: nacSRS || data.secretariado_inst || '',
+          representanteDI: nacDI || data.inmuno_inst || '',
+          representanteDE: nacDE || data.epidemio_inst || '',
+          referenteNoPermanente: nacRefNoPerm || data.esavi_inst || '',
+        });
+      }
 
       // Notificar
       if (import.meta.env.VITE_USE_API === 'true') {
@@ -886,6 +904,69 @@ export default function AsignacionERR() {
       </Paper>
 
       {/* Se eliminó la alerta estática y checkbox del "Reporte de Situación" a solicitud del usuario */}
+
+      {esRiesgoAlto && (
+        <Alert severity="warning" sx={{ mb: 3 }}>
+          <strong>Principio de Respuesta Acumulativa (POE):</strong> En casos de riesgo Alto o Crítico, la activación de referentes institucionales, regionales o del Equipo Coordinador Nacional acompaña y fortalece la investigación, <strong>sin sustituir las acciones operativas locales del ERR</strong>.
+        </Alert>
+      )}
+
+      {esRiesgoCritico && (
+        <Paper elevation={3} sx={{ p: 3, mb: 3, borderLeft: '5px solid', borderColor: 'error.main', bgcolor: '#fff8f8' }}>
+          <Typography variant="subtitle1" color="error.dark" sx={{ fontWeight: 'bold', mb: 1 }}>
+            Equipo Coordinador Nacional (POE — Casos Críticos)
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
+            Conformado por SRS, Dirección de Inmunizaciones (DI), Dirección de Epidemiología (DE) y un Referente Institucional no permanente según institución SNIS involucrada.
+          </Typography>
+          <Grid container spacing={2}>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Representante SRS (Coordinación Nacional)"
+                slotProps={{ inputLabel: { shrink: true } }}
+                value={nacSRS}
+                onChange={(e) => setNacSRS(e.target.value)}
+                placeholder="Nombre / correo referente SRS"
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Dirección de Inmunizaciones (DI)"
+                slotProps={{ inputLabel: { shrink: true } }}
+                value={nacDI}
+                onChange={(e) => setNacDI(e.target.value)}
+                placeholder="Nombre / correo delegado DI"
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Dirección de Epidemiología (DE)"
+                slotProps={{ inputLabel: { shrink: true } }}
+                value={nacDE}
+                onChange={(e) => setNacDE(e.target.value)}
+                placeholder="Nombre / correo delegado DE"
+              />
+            </Grid>
+            <Grid size={{ xs: 12, sm: 6 }}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Referente Institucional No Permanente (SNIS)"
+                slotProps={{ inputLabel: { shrink: true } }}
+                value={nacRefNoPerm}
+                onChange={(e) => setNacRefNoPerm(e.target.value)}
+                placeholder="Ej. Delegado ISSS / FOSALUD / COSAM / ISBM / ISRI"
+              />
+            </Grid>
+          </Grid>
+        </Paper>
+      )}
 
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2, mt: 3 }}>
         <Button 

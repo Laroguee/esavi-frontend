@@ -41,18 +41,30 @@ flowchart TB
 
 ---
 
-## 2. Flujo Funcional del Caso ESAVI
+## 2. Flujo Funcional del Caso ESAVI (9 Fases + Fase 1B Paralela)
 
 ```mermaid
 flowchart TD
-    F1["Fase 1: Notificación Inicial (FACEDRA / Anexo I)"] --> F2["Fase 2: Evaluación y Matriz de Riesgo"]
-    F2 --> F3["Fase 3: Asignación ERR y Sub-Equipo Regulatorio SRS"]
-    F3 --> F4["Fase 4: Investigación de Campo (Anexos III, V, VI, VII + Evidencias)"]
-    F4 --> F51["Fase 5.1: Auditoría Paralela Institucional"]
+    F1A["Fase 1A: Informacion General y Apertura (Anexo I + eventoPrincipal)"] -->|"Activacion manual 1A -> 1B"| F1B["Fase 1B: Informe Interno SRS (9 Secciones + VoBo + Correo)"]
+    F1A --> F2["Fase 2: Evaluacion y Matriz de Riesgo (v2_pesos_ajustados)"]
+    F2 --> F3["Fase 3: Asignacion ERR y Sub-Equipo SRS"]
+    F3 --> F4["Fase 4: Investigacion de Campo y Consolidacion ERR (Paso 15)"]
+    F4 --> F51["Fase 5.1: Auditoria Paralela + Reunion Cierre 7 Puntos + Anexo VIII (IA)"]
     F51 -->|Observaciones| F4
-    F51 -->|Aprobación Unánime| F52["Fase 5.2: Auditoría Secretariado SRS"]
-    F52 -->|Observaciones| F51
-    F52 -->|Aprobado + Informe Técnico| F6["Fase 6: Comité Externo CNED y Dictamen OMS"]
+    F51 -->|"Habilita Elegibilidad"| GATE["Gate: Elegibilidad en Fase 1B + VoBo Coordinador"]
+    F1B -.->|"Publica Brighton a todo el equipo"| F4
+    F1B -.->|"Seccion 6: Elegibilidad"| GATE
+    GATE -->|"Dictamen autorizado"| F52["Fase 5.2: Auditoria Secretariado SRS"]
+    F52 -->|Observado / Incompleto| F51
+    F52 -->|Elegible y Aprobado| F6["Fase 6: CONAFAV y Dictamen OMS"]
+    F6 -->|"Secciones 7 y 8 de 1B"| F7["Fase 7: Toma de Decisiones SRS (Oficio, Firma UVS y Acuerdos)"]
+    F7 --> F8["Fase 8: Seguimiento por Referentes ESAVI (Informes y Cierre por Accion)"]
+    F8 -->|Correo a Analista| F9["Fase 9: Validacion de Cierre (Seccion 9 en 1B + VoBo Coordinador)"]
+    F9 -->|Observado| F8
+    F9 -->|Favorable| FIN["Caso Cerrado Definitivamente"]
+    F52 -.->|"Sin medidas externas (Dialogo motivo)"| CD["Cierre Directo Documentado"]
+    F6 -.->|"Sin medidas externas (Dialogo motivo)"| CD
+    F7 -.->|"Sin medidas externas (Dialogo motivo)"| CD
 ```
 
 ---
@@ -61,17 +73,25 @@ flowchart TD
 
 | Entidad / Colección | Identificador Primario | Campos Clave y Propósito |
 | :--- | :--- | :--- |
-| **`casos` (`expedientes`)** | `id_caso` (`ESAVI-YYYY-XXX`) | Metadatos de trazabilidad, `id_creador`, `establecimiento_notificador`, `id_establecimiento`, `riesgo`, `estado_flujo`, `datos_fase1_json`, `medicamentos_concomitantes_json`, `equipo_err_json`, `equipo_regulatorio_json`, `dictamen_data`, banderas `anexoIII/V/VI/VII`, `archivosAdjuntos`. |
-| **`ANEXO_III_LOGISTICA`** | `id_caso` | Requerimientos logísticos, transporte, bioseguridad y cadena de custodia previo al despliegue de campo. |
-| **`ANEXO_V_PUESTO`** | `id_caso` | Evaluación de cadena de frío, manipulacion de diluyentes/jeringas, otros vacunados con mismo lote y entrevista al vacunador. |
-| **`ANEXO_VI_DOMICILIO`** | `id_caso` | Condiciones de vivienda, búsqueda comunitaria de casos similares y entrevista familiar domiciliaria. |
-| **`ANEXO_VII_CLINICO`** | `id_caso` | Anamnesis detallada, cronología de eventos clínicos, paraclínicos, hallazgos de autopsia, datos obstétricos y miembros del ERR. |
-| **`MATRIZ_RIESGO`** | `id_caso` | Criterios de gravedad y ponderación de riesgo (`Bajo`, `Moderado`, `Alto`, `Crítico`). |
+| **`casos` (`expedientes`)** | `id_caso` (`ESAVI-YYYY-XXX` / NCA) | Metadatos de trazabilidad, `id_creador`, `establecimiento_notificador`, `id_establecimiento`, `riesgo`, `estado_flujo`, **`evento_principal`**, **`lote_principal`**, **`fase1b_activa`**, **`fase1b_activada_por`**, **`fase1b_fecha_activacion`**, **`cluster_ids[]`**, **`brighton_publicado_json`**, **`cierre_directo_json`**, `datos_fase1_json`, `medicamentos_concomitantes_json`, `equipo_err_json`, `equipo_regulatorio_json`, `dictamen_data`, banderas `anexoIII/V/VI/VII`, `archivosAdjuntos`. |
+| **`CONGLOMERADOS`** | `id_cluster` | Agrupaciones de casos por `distintivo` (`LOTE/PRODUCTO/INSTITUCIÓN` o `INSTITUCIONES`), `lote`, `producto`, `evento_principal`, `instituciones[]`, `casos_ids[]`, `origen` (`AUTO_ALERTA`, `MANUAL_INSTITUCIONAL`, `MULTI_SECRETARIADO`), `creado_por`, `rol_creador`, `fecha_creacion`, `estado`. |
+| **`INFORME_SRS_1B`** | `id_caso` | Expediente confidencial SRS (`nca`, `analista_asignado`, `origen_asignacion`: `GOOGLE_SHEETS_NCA`/`MANUAL`, `coordinador_nacional`) con **9 secciones independientes** (`brighton`, `conglomerados`, `evidencia_cientifica` + GRADE, `investigacion_regulatoria` + alertas, `seguimiento_proceso`, `elegibilidad`, `resumen_conafav`, `toma_decisiones_srs` + anexo IA, `evaluacion_cierre`), cada una con estado propio y bloque de **VoBo** del Coordinador. |
+| **`CATALOGO_EVENTOS_ESAVI`** | `codigo` | Términos normalizados de eventos ESAVI (`nombre_normalizado`, `categoria`, `activo`) para Fase 1A y detección automática de conglomerados (`≤ 30 días`). |
+| **`ANEXO_III_LOGISTICA`** | `id_caso` | Requerimientos logísticos, transporte, bioseguridad y cadena de custodia previo al despliegue de campo (7 ítems obligatorios). |
+| **`ANEXO_V_PUESTO`** | `id_caso` | Evaluación en escala `C/NC/NA/NE`, evidencia a verificar, entrevistados, trazabilidad del producto (14 campos) y entrevista al vacunador. |
+| **`ANEXO_VI_DOMICILIO`** | `id_caso` | Integrantes (mín. 2), observación comunitaria (Tabla 4), consentimiento informado, entrevista optimizada de 21 preguntas (A–E) y cierre administrativo Fase III. |
+| **`ANEXO_VII_CLINICO`** | `id_caso` | Anamnesis detallada, catálogo actualizado de 6 lugares de vacunación, `antecedentesMadre`, cronología, paraclínicos, necropsia y datos obstétricos. |
+| **`REUNION_CIERRE_F5`** | `id_caso` | Registro de reunión de cierre en Fase 5.1: `fecha`, `asistentes[]`, `orden_dia_7_puntos`, `minuta`, `linea_tiempo[]` y vínculo al **Anexo VIII** (con soporte de borrador IA). |
+| **`MATRIZ_RIESGO`** | `id_caso` | Criterios de gravedad, `version_matriz` (`v1` o `v2_pesos_ajustados`), `puntaje_compuesto` y nivel de riesgo (`Bajo`, `Moderado`, `Alto`, `Crítico`). |
 | **`ASIGNACIONES_ERR`** | `id_caso` | Miembros locales, auditores institucionales, referentes SRS y apoyos (`VER` / `LLENAR`). |
 | **`AUDITORIAS_CALIDAD`** | `id_auditoria` | Evaluaciones parciales por anexo en Fase 5.1 (`aprobado` / `observado`) y resoluciones de Fase 5.2. |
+| **`OFICIOS_DECISION_F7`** | `id_caso` | Cuerpo editable de redacción del oficio Fase 7, referencia protegida a `ACCIONES_REQUERIDAS`, `archivo_firmado_url` (Jefatura UVS), `fecha_firma_uvs`, `reunion_referentes_json` (agenda + acuerdos) y `cerrado_fase7`. |
+| **`ACCIONES_REQUERIDAS`** | `id_accion` | Medidas individualizadas emitidas en 1B/Fase 7 (`id_caso`, `descripcion`, `referente_email`, `institucion_responsable`, `estado`, `accion_final_cierre`, `observacion_cierre_srs`). |
+| **`SEGUIMIENTOS_ACCION`** | `id_seguimiento` | Informes ilimitados cargados en Fase 8 por cada acción (`id_accion`, `id_caso`, `resumen_actividad`, `fecha_actividad`, `personal_apoyo`, `evidencia_url`, `registrado_por`, `fecha_registro`). |
+| **`COLA_NOTIFICACIONES_EMAIL`** | `id_evento_mail` | Cola transaccional (`tipo_disparador`, `id_caso`, `destinatarios[]`, `asunto`, `payload_json`, `estado`: `PENDIENTE`/`ENVIADO`/`ERROR`). |
 | **`historial_cambios`** | `id_log` | Bitácora inmutable de auditoría (`fecha`, `usuario`, `rol`, `accion`, `id_caso`). |
-| **`usuarios`** | `email` | Perfil institucional, rol RBAC, establecimiento asignado (`id_establecimiento`), `institucionMacro`, estado `activo`. |
-| **`establecimientos`** | `id` | Catálogo oficial de USSF / Hospitales MINSAL e ISSS, departamento, municipio y SIBASI. |
+| **`usuarios`** | `email` | Perfil institucional, rol RBAC, subperfil SRS (`COORDINADOR`/`ANALISTA`/`APOYO`), establecimiento (`id_establecimiento`), `institucionMacro`, estado `activo`. |
+| **`establecimientos`** | `id` | Catálogo SNIS de establecimientos (MINSAL, ISSS, FOSALUD, COSAM, ISBM, ISRI y privados), departamento, municipio y SIBASI. |
 
 ---
 
@@ -94,3 +114,11 @@ Las evidencias adjuntas en el Anexo I se clasifican obligatoriamente en cinco pa
 | `anexosLocales` | Borradores (`BORRADOR`) y envíos en cola (`PENDIENTE_SYNC`). | Se eliminan registros `SINCRONIZADO`; se preservan borradores/pendientes sin sincronizar. |
 | `evidenciasLocales` | Archivos binarios (`Blob`) capturados en campo offline. | Se eliminan registros `SINCRONIZADO`; se preservan pendientes de subir. |
 | `colaSincronizacion` | Outbox priorizado (`1: Archivos`, `2: Anexos`). | Se conserva intacto hasta completar sincronización exitosa. |
+
+---
+
+## 6. Reglas de Aislamiento y Seguridad de Datos
+
+1. **Confidencialidad de Fase 1B (`INFORME_SRS_1B`):** Las reglas de acceso en Firestore y Backend deben denegar cualquier lectura/escritura de `INFORME_SRS_1B` a roles distintos de `SECRETARIADO`. La única información compartida hacia fuera es el espejo `casos.brighton_publicado_json` (solo lectura para `ESAVI_INSTITUCIONAL`, Equipo Coordinador y ERR).
+2. **Versionado de Matriz de Riesgo (`v1` vs `v2_pesos_ajustados`):** Todo registro en `MATRIZ_RIESGO` almacena `version_matriz`. Las evaluaciones históricas guardadas en `v1` preservan su puntaje y clasificación original; las nuevas evaluaciones utilizan `v2_pesos_ajustados` sin mutar casos pasados.
+3. **Integridad de Acciones en Oficio Fase 7:** `OFICIOS_DECISION_F7` referencia los IDs de `ACCIONES_REQUERIDAS` para impedir divergencias entre el texto impreso/firmado y el seguimiento individual de Fase 8.

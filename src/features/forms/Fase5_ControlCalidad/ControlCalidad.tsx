@@ -5,8 +5,9 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { useNavigate } from 'react-router-dom';
 import { useCasesStore } from '../../../store/useCasesStore';
 import { useAuthStore } from '../../../store/useAuthStore';
-import { guardarAuditoriaFase5, listarArchivosCaso } from '../../../services/firebaseService';
+import { guardarAuditoriaFase5, listarArchivosCaso, crearNotificacion } from '../../../services/firebaseService';
 import { obtenerEvidenciasCasoOffline } from '../../../services/offline/offlineDB';
+import { getPermisosSRS } from '../../../utils/srsPermissions';
 
 interface ControlCalidadProps {
   casoId: string;
@@ -20,7 +21,7 @@ type EvaluacionAnexo = {
 
 export default function ControlCalidad({ casoId, onClose }: ControlCalidadProps) {
   const navigate = useNavigate();
-  const { currentRole, userEmail } = useAuthStore();
+  const { currentRole, userSubRoleSRS, userEmail } = useAuthStore();
   const { casos, devolverCaso, avanzarCaso, guardarAuditoriaParcialStore, actualizarArchivosCasoStore } = useCasesStore();
   
   const caso = casos.find(c => c.id === casoId);
@@ -96,10 +97,16 @@ export default function ControlCalidad({ casoId, onClose }: ControlCalidadProps)
   const idsInstAsignados = caso?.equipoERR?.idsInstitucionales || [];
   const tieneAsignacionInstitucional = idsInstAsignados.length > 0;
   const isJefeAsignado = isJefe && (!tieneAsignacionInstitucional || idsInstAsignados.includes(userEmail || ''));
-  const isSecretariado = currentRole === 'SECRETARIADO';
-  const isSecretariadoCoordinador = isSecretariado && (!caso?.equipoRegulatorio || caso.equipoRegulatorio.coordinador === userEmail);
-  const isSecretariadoAnalista = isSecretariado && caso?.equipoRegulatorio?.analista === userEmail;
-  const isSecretariadoApoyo = isSecretariado && caso?.equipoRegulatorio?.apoyo === userEmail;
+  const srsPerms = getPermisosSRS({
+    role: currentRole,
+    subRoleSRS: userSubRoleSRS,
+    userEmail,
+    equipoRegulatorio: caso?.equipoRegulatorio,
+  });
+  const isSecretariado = srsPerms.isSecretariado;
+  const isSecretariadoCoordinador = srsPerms.isCoordinador;
+  const isSecretariadoAnalista = srsPerms.isAnalista;
+  const isSecretariadoApoyo = srsPerms.isApoyo;
 
   const handleRadioChange = (anexo: string, value: string) => {
     setEvaluaciones(prev => ({
@@ -205,12 +212,25 @@ export default function ControlCalidad({ casoId, onClose }: ControlCalidadProps)
       ])
     );
 
-    const nuevoEstado = isJefe ? 'EN_REVISION_SECRETARIADO' : 'APROBADO_PARA_COMITE';
-    const nuevaFase = isJefe ? 'Fase 5: Control Calidad' : 'Fase 5: Aprobado para Comité';
-    const msg = `Expediente aprobado por ${currentRole}. Avanza a ${nuevoEstado}.`;
+    const nuevoEstado = isJefe
+      ? 'EN_REUNION_CIERRE_F5'
+      : 'APROBADO_PARA_COMITE';
+    const nuevaFase = isJefe
+      ? 'Fase 5.1: Reunión de Cierre y Anexo VIII'
+      : 'Fase 5: Aprobado para Comité';
+    const msg = isJefe
+      ? `Los 3 anexos de campo (V, VI, VII) fueron aprobados por ${currentRole}. Avanza a Reunión de Cierre de 7 puntos y elaboración del Anexo VIII.`
+      : `Expediente aprobado por ${currentRole}. Avanza a ${nuevoEstado}.`;
 
     guardarAuditoriaFase5(casoId, currentRole || 'Desconocido', nuevoEstado, evaluacionesLimpias);
     avanzarCaso(casoId, nuevoEstado, nuevaFase, msg);
+    if (isJefe && import.meta.env.VITE_USE_API === 'true') {
+      crearNotificacion({
+        id_caso: casoId,
+        rol_destino: 'ESAVI_INSTITUCIONAL',
+        texto: `Los 3 componentes del caso ${casoId} fueron aprobados. Realice la Reunión de Cierre de 7 puntos y el Anexo VIII antes de remitir a SRS.`,
+      });
+    }
     alert(`Expediente aprobado. Pasa a estado: ${nuevoEstado}.`);
     if (onClose) onClose(); else navigate(`/caso/${casoId}`);
   };
@@ -371,7 +391,7 @@ export default function ControlCalidad({ casoId, onClose }: ControlCalidadProps)
               }
               sx={{ fontWeight: 'bold', px: 4 }}
             >
-              {isJefe ? 'Aprobar y Enviar al Secretariado' : 'Aprobar y Enviar al Comité'}
+              {isJefe ? 'Aprobar 3 Componentes → Reunión de Cierre' : 'Aprobar y Enviar al Comité'}
             </Button>
           </Box>
         </Box>
