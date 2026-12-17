@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useForm, Controller } from 'react-hook-form';
-import { Box, Paper, Typography, Grid, TextField, Button, MenuItem, Divider, Alert, Checkbox, FormControlLabel, Chip } from '@mui/material';
+import { Autocomplete, Box, Paper, Typography, Grid, TextField, Button, MenuItem, Divider, Alert, Checkbox, FormControlLabel, Chip } from '@mui/material';
 import GroupAddIcon from '@mui/icons-material/GroupAdd';
 import SaveIcon from '@mui/icons-material/Save';
 import AddIcon from '@mui/icons-material/Add';
@@ -75,6 +75,18 @@ export default function AsignacionERR() {
   const [nacDI, setNacDI] = useState(casoActual?.equipoCoordinadorNacional?.representanteDI || '');
   const [nacDE, setNacDE] = useState(casoActual?.equipoCoordinadorNacional?.representanteDE || '');
   const [nacRefNoPerm, setNacRefNoPerm] = useState(casoActual?.equipoCoordinadorNacional?.referenteNoPermanente || '');
+
+  const buildNacionalOptions = (pred: (u: MockUser) => boolean): string[] => {
+    const activos = usuariosBD.filter((u) => u.activo !== false);
+    const filtrados = activos.filter(pred);
+    const fuente = filtrados.length > 0 ? filtrados : activos;
+    return Array.from(new Set(fuente.map((u) => `${u.name} (${u.email})`)));
+  };
+
+  const opcionesNacSRS = buildNacionalOptions((u) => String(u.role) === 'SECRETARIADO');
+  const opcionesNacDI = buildNacionalOptions((u) => String(u.role).includes('INMUNO'));
+  const opcionesNacDE = buildNacionalOptions((u) => String(u.role).includes('EPIDEMIO'));
+  const opcionesNacRefNoPerm = buildNacionalOptions((u) => String(u.role).includes('INSTITUCIONAL'));
 
   const { control, handleSubmit, watch, setValue, reset, getValues } = useForm({
     defaultValues: {
@@ -916,52 +928,91 @@ export default function AsignacionERR() {
           <Typography variant="subtitle1" color="error.dark" sx={{ fontWeight: 'bold', mb: 1 }}>
             Equipo Coordinador Nacional (POE — Casos Críticos)
           </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
             Conformado por SRS, Dirección de Inmunizaciones (DI), Dirección de Epidemiología (DE) y un Referente Institucional no permanente según institución SNIS involucrada.
           </Typography>
+          <Alert severity="info" sx={{ mb: 2 }}>
+            <strong>Rol en el caso (POE):</strong> Coordinación estratégica nacional ante riesgo Crítico (seguimiento de SitRep, comunicación de riesgo, enlace OPS/OMS y fabricante). No sustituye el llenado de anexos del ERR ni la auditoría institucional.
+          </Alert>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Representante SRS (Coordinación Nacional)"
-                slotProps={{ inputLabel: { shrink: true } }}
+              <Autocomplete
+                freeSolo
+                options={opcionesNacSRS}
                 value={nacSRS}
-                onChange={(e) => setNacSRS(e.target.value)}
-                placeholder="Nombre / correo referente SRS"
+                inputValue={nacSRS}
+                onInputChange={(_, newValue) => setNacSRS(newValue)}
+                onChange={(_, newValue) => setNacSRS(typeof newValue === 'string' ? newValue : (newValue || ''))}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    fullWidth
+                    size="small"
+                    label="Representante SRS (Coordinación Nacional)"
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    placeholder="Seleccione del catálogo o escriba nombre/correo"
+                  />
+                )}
               />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Dirección de Inmunizaciones (DI)"
-                slotProps={{ inputLabel: { shrink: true } }}
+              <Autocomplete
+                freeSolo
+                options={opcionesNacDI}
                 value={nacDI}
-                onChange={(e) => setNacDI(e.target.value)}
-                placeholder="Nombre / correo delegado DI"
+                inputValue={nacDI}
+                onInputChange={(_, newValue) => setNacDI(newValue)}
+                onChange={(_, newValue) => setNacDI(typeof newValue === 'string' ? newValue : (newValue || ''))}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    fullWidth
+                    size="small"
+                    label="Dirección de Inmunizaciones (DI)"
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    placeholder="Seleccione del catálogo o escriba nombre/correo"
+                  />
+                )}
               />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Dirección de Epidemiología (DE)"
-                slotProps={{ inputLabel: { shrink: true } }}
+              <Autocomplete
+                freeSolo
+                options={opcionesNacDE}
                 value={nacDE}
-                onChange={(e) => setNacDE(e.target.value)}
-                placeholder="Nombre / correo delegado DE"
+                inputValue={nacDE}
+                onInputChange={(_, newValue) => setNacDE(newValue)}
+                onChange={(_, newValue) => setNacDE(typeof newValue === 'string' ? newValue : (newValue || ''))}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    fullWidth
+                    size="small"
+                    label="Dirección de Epidemiología (DE)"
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    placeholder="Seleccione del catálogo o escriba nombre/correo"
+                  />
+                )}
               />
             </Grid>
             <Grid size={{ xs: 12, sm: 6 }}>
-              <TextField
-                fullWidth
-                size="small"
-                label="Referente Institucional No Permanente (SNIS)"
-                slotProps={{ inputLabel: { shrink: true } }}
+              <Autocomplete
+                freeSolo
+                options={opcionesNacRefNoPerm}
                 value={nacRefNoPerm}
-                onChange={(e) => setNacRefNoPerm(e.target.value)}
-                placeholder="Ej. Delegado ISSS / FOSALUD / COSAM / ISBM / ISRI"
+                inputValue={nacRefNoPerm}
+                onInputChange={(_, newValue) => setNacRefNoPerm(newValue)}
+                onChange={(_, newValue) => setNacRefNoPerm(typeof newValue === 'string' ? newValue : (newValue || ''))}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    fullWidth
+                    size="small"
+                    label="Referente Institucional No Permanente (SNIS)"
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    placeholder="Seleccione del catálogo o indique delegado ISSS / FOSALUD / COSAM / ISBM / ISRI"
+                  />
+                )}
               />
             </Grid>
           </Grid>

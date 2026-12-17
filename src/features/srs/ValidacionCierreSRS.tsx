@@ -35,6 +35,7 @@ import {
 } from '../../services/fases789Service';
 import type { EvaluacionCierreData, InformeSRS1B } from '../../types/fase1b';
 import type { AccionRequerida, SeguimientoAccion } from '../../types/fases789';
+import PostConafavStepper from './PostConafavStepper';
 
 export default function ValidacionCierreSRS() {
   const { id } = useParams();
@@ -112,6 +113,9 @@ export default function ValidacionCierreSRS() {
   const canEvaluate = !srsPerms.isApoyo && (srsPerms.isAnalista || srsPerms.isCoordinador);
   const canVoBo = !srsPerms.isApoyo && srsPerms.isCoordinador;
   const estadoFlujo = casoActual?.estadoFlujo || '';
+  const evaluacionListaParaVoBo = Boolean(
+    evalCierre.dictamen && informe1B?.secciones.evaluacion_cierre.estadoSeccion === 'LISTO_PARA_VOBO'
+  );
 
   const toggleAccionObservada = (idAccion: string) => {
     setEvalCierre((prev) => {
@@ -249,6 +253,8 @@ export default function ValidacionCierreSRS() {
         </Alert>
       )}
 
+      <PostConafavStepper estadoFlujo={estadoFlujo} evaluacionCierreLista={evaluacionListaParaVoBo} />
+
       {/* RESUMEN DE ACCIONES E INFORMES DE FASE 8 */}
       <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
         <Typography variant="h6" color="primary" sx={{ fontWeight: 'bold', mb: 2 }}>
@@ -296,6 +302,20 @@ export default function ValidacionCierreSRS() {
             2. Evaluación de Informe de Cierre (Fase 1B — Sección 9) y VoBo
           </Typography>
         </Box>
+
+        {(canVoBo || canEvaluate) && (
+          <Alert severity="info" sx={{ mb: 2.5 }}>
+            {canVoBo ? (
+              <>
+                <strong>Paso 9.2 (Coordinador Nacional SRS):</strong> Revise la evaluación del Analista (o complétela si asume ambos roles) y emita el VoBo final para cerrar definitivamente el caso o devolverlo a Fase 8.
+              </>
+            ) : (
+              <>
+                <strong>Paso 9.1 (Analista SRS):</strong> Seleccione el dictamen (FAVORABLE u OBSERVADO) y pulse <em>Guardar Evaluación y Enviar a VoBo</em>. El Coordinador Nacional SRS ejecutará el cierre definitivo (Paso 9.2).
+              </>
+            )}
+          </Alert>
+        )}
 
         <Grid container spacing={2} sx={{ mb: 2 }}>
           <Grid size={{ xs: 12, sm: 4 }}>

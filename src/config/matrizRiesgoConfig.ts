@@ -230,7 +230,7 @@ export function getMatrizConfig(version: MatrizVersion = MATRIZ_VERSION_ACTUAL):
     labelVersion: 'Escala v2 (Base 100)',
     maxScore: 100,
     gaugeMax: 100,
-    sitrepMinScore: 45,
+    sitrepMinScore: 51,
     ...questions,
   };
 }
@@ -286,15 +286,15 @@ export function clasificarRiesgoMatriz(
     };
   }
 
-  // v2_pesos_ajustados — Opción 1 (Base 100): 0–3 / 4–24 / 25–44 / 45–64 / 65–100
-  if (score >= 65) key = 'critical';
-  else if (score >= 45) key = 'high';
-  else if (score >= 25) key = 'moderate';
+  // v2_pesos_ajustados — Base 100 recalibrado: 0–3 / 4–25 / 26–50 / 51–74 / 75–100
+  if (score >= 75) key = 'critical';
+  else if (score >= 51) key = 'high';
+  else if (score >= 26) key = 'moderate';
   else if (score >= 4) key = 'low';
 
   return {
     key,
     config: RISK_LEVELS[key],
-    requiereSitRep: score >= 45,
+    requiereSitRep: score >= 51,
   };
 }

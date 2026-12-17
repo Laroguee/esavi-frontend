@@ -45,26 +45,29 @@ flowchart TB
 
 ```mermaid
 flowchart TD
-    F1A["Fase 1A: Informacion General y Apertura (Anexo I + eventoPrincipal)"] -->|"Activacion manual 1A -> 1B"| F1B["Fase 1B: Informe Interno SRS (9 Secciones + VoBo + Correo)"]
-    F1A --> F2["Fase 2: Evaluacion y Matriz de Riesgo (v2_pesos_ajustados)"]
-    F2 --> F3["Fase 3: Asignacion ERR y Sub-Equipo SRS"]
-    F3 --> F4["Fase 4: Investigacion de Campo y Consolidacion ERR (Paso 15)"]
-    F4 --> F51["Fase 5.1: Auditoria Paralela + Reunion Cierre 7 Puntos + Anexo VIII (IA)"]
-    F51 -->|Observaciones| F4
-    F51 -->|"Habilita Elegibilidad"| GATE["Gate: Elegibilidad en Fase 1B + VoBo Coordinador"]
-    F1B -.->|"Publica Brighton a todo el equipo"| F4
-    F1B -.->|"Seccion 6: Elegibilidad"| GATE
-    GATE -->|"Dictamen autorizado"| F52["Fase 5.2: Auditoria Secretariado SRS"]
-    F52 -->|Observado / Incompleto| F51
-    F52 -->|Elegible y Aprobado| F6["Fase 6: CONAFAV y Dictamen OMS"]
-    F6 -->|"Secciones 7 y 8 de 1B"| F7["Fase 7: Toma de Decisiones SRS (Oficio, Firma UVS y Acuerdos)"]
-    F7 --> F8["Fase 8: Seguimiento por Referentes ESAVI (Informes y Cierre por Accion)"]
-    F8 -->|Correo a Analista| F9["Fase 9: Validacion de Cierre (Seccion 9 en 1B + VoBo Coordinador)"]
-    F9 -->|Observado| F8
-    F9 -->|Favorable| FIN["Caso Cerrado Definitivamente"]
+    F1A["Fase 1A: Notificacion Inicial (Anexo I + Evento Normalizado + Lote + NCA) y Anexo II (HER-01 PDF)"] -.->|"Activacion paralela exclusiva SRS"| F1B["Fase 1B: Informe Confidencial SRS (9 Secciones + VoBo Coordinador)"]
+    F1A --> F2["Fase 2: Evaluacion y Matriz de Riesgo v2 Base 100 (0-3 / 4-25 / 26-50 / 51-74 / 75-100) + SitRep (>= 51)"]
+    F2 --> F3["Fase 3: Asignacion ERR Local + Equipo Coordinador Nacional (si Critico >= 75)"]
+    F3 --> F4["Fase 4: Reunion Pre-Fase 4 + Anexo III -> Anexos V, VI, VII + Consolidacion ERR (Paso 15)"]
+    F4 --> F51["Fase 5.1: Auditoria 3 Componentes -> Reunion Cierre 7 Puntos + Anexo VIII (IA) -> Remision SRS"]
+    F51 -->|Observado| F4
+    F51 -->|"Habilita Elegibilidad"| GATE{"Gate: Elegibilidad Fase 1B Secc. 6 + VoBo Coordinador"}
+    F1B -.->|"Publica solo Brighton a todo el equipo"| F4
+    F1B -.->|"Seccion 6"| GATE
+    GATE -->|"Elegible + VoBo"| F52["Fase 5.2: Auditoria Secretariado SRS + Evidencias + Agenda"]
+    GATE -->|"Observado"| F51
+    F52 -->|"Observado"| F51
+    F52 -->|"Aprobado"| F6["Fase 6: CONAFAV y Dictamen OMS (Clasificacion Completa + Justificacion Obligatoria)"]
+    F6 -->|"Post-CONAFAV (Secc. 7-8 1B)"| F71["Paso 7.1 Analista SRS: Borrador Oficio y Medidas"]
+    F71 --> F72["Paso 7.2 Coordinador SRS: Firma UVS, Checklist 3 Requisitos y Acuerdos"]
+    F72 --> F8["Paso 8 Referente ESAVI: Seguimientos por Accion y Cierre Fase 8"]
+    F8 -->|"Envia cierre (correo a Analista)"| F91["Paso 9.1 Analista SRS: Evaluacion Cierre (Secc. 9 1B)"]
+    F91 --> F92{"Paso 9.2 VoBo Coordinador Nacional SRS"}
+    F92 -->|"Observado (Retorno selectivo)"| F8
+    F92 -->|"Favorable + VoBo"| FIN["Caso Cerrado Definitivamente"]
     F52 -.->|"Sin medidas externas (Dialogo motivo)"| CD["Cierre Directo Documentado"]
     F6 -.->|"Sin medidas externas (Dialogo motivo)"| CD
-    F7 -.->|"Sin medidas externas (Dialogo motivo)"| CD
+    F72 -.->|"Sin medidas externas (Dialogo motivo)"| CD
 ```
 
 ---

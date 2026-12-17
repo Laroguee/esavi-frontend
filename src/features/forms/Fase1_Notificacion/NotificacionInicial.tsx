@@ -1,7 +1,6 @@
 import React, { useRef, useEffect, useMemo } from 'react';
 import { useForm, Controller, useFieldArray } from 'react-hook-form';
 import { Box, Paper, Typography, Grid, TextField, Button, MenuItem, Divider, FormControl, FormLabel, FormGroup, FormControlLabel, Checkbox, Autocomplete, IconButton, Chip } from '@mui/material';
-import DownloadIcon from '@mui/icons-material/Download';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import DeleteIcon from '@mui/icons-material/Delete';
@@ -592,15 +591,6 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
 
     alert("Notificación registrada exitosamente. Pasará a la bandeja de pendientes para su oficialización.");
     navigate('/');
-  };
-
-  const handleDescargarPlantilla = () => {
-    const plantillaUrl = import.meta.env.VITE_PLANTILLA_ANEXO_URL;
-    if (plantillaUrl) {
-      window.open(plantillaUrl, "_blank", "noopener,noreferrer");
-    } else {
-      alert("La URL de la plantilla oficial no está configurada en las variables de entorno (VITE_PLANTILLA_ANEXO_URL).");
-    }
   };
 
   const getDateTimeSx = (hasValue: boolean) => ({
@@ -1262,22 +1252,9 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
 
       {/* BOTONES */}
       <Divider sx={{ mb: 3 }} />
-      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'center' }, gap: 2 }}>
-        
-        {!isModal && (
-          <Button 
-            variant="outlined" 
-            color="primary" 
-            startIcon={<DownloadIcon />}
-            onClick={handleDescargarPlantilla}
-            fullWidth
-            sx={{ maxWidth: { md: 400 } }}
-          >
-            Descargar Plantilla Anexo II (Presentación)
-          </Button>
-        )}
+      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, justifyContent: 'flex-end', alignItems: { xs: 'stretch', md: 'center' }, gap: 2 }}>
 
-        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2, ml: isModal ? 'auto' : 0 }}>
+        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2 }}>
           <Button 
             variant="outlined" 
             color="inherit" 

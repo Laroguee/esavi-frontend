@@ -200,3 +200,66 @@ export function detectarAlertasConglomerados(
 
   return alertas;
 }
+
+export type TipoDuplicidadConglomerado =
+  | 'LIMPIO'
+  | 'DUPLICADO_EXACTO'
+  | 'EXISTE_MISMO_DISTINTIVO_CON_NUEVOS'
+  | 'CASOS_YA_EN_OTRO_CLUSTER';
+
+export interface ResultadoDuplicidadConglomerado {
+  tipo: TipoDuplicidadConglomerado;
+  clusterExistente?: Conglomerado;
+  casosNuevosIds: string[];
+  clustersSolapados: Conglomerado[];
+}
+
+export function analizarDuplicidadConglomerado(params: {
+  conglomeradosExistentes: Conglomerado[];
+  distintivo: string;
+  casosIds: string[];
+}): ResultadoDuplicidadConglomerado {
+  const { conglomeradosExistentes, distintivo, casosIds } = params;
+  const activos = (conglomeradosExistentes || []).filter((c) => c.estado !== 'CERRADO');
+  const normDist = (val: string) => normalizarTokenCluster(val).replace(/\s*\/\s*/g, '/');
+  const distNorm = normDist(distintivo);
+  const seleccionSet = new Set(casosIds);
+
+  const mismoDistintivo = activos.find((c) => normDist(c.distintivo) === distNorm);
+
+  if (mismoDistintivo) {
+    const casosNuevosIds = casosIds.filter((id) => !mismoDistintivo.casosIds.includes(id));
+    if (casosNuevosIds.length === 0) {
+      return {
+        tipo: 'DUPLICADO_EXACTO',
+        clusterExistente: mismoDistintivo,
+        casosNuevosIds: [],
+        clustersSolapados: [mismoDistintivo],
+      };
+    }
+    return {
+      tipo: 'EXISTE_MISMO_DISTINTIVO_CON_NUEVOS',
+      clusterExistente: mismoDistintivo,
+      casosNuevosIds,
+      clustersSolapados: [mismoDistintivo],
+    };
+  }
+
+  const clustersSolapados = activos.filter((c) =>
+    c.casosIds.some((id) => seleccionSet.has(id))
+  );
+
+  if (clustersSolapados.length > 0) {
+    return {
+      tipo: 'CASOS_YA_EN_OTRO_CLUSTER',
+      casosNuevosIds: casosIds,
+      clustersSolapados,
+    };
+  }
+
+  return {
+    tipo: 'LIMPIO',
+    casosNuevosIds: casosIds,
+    clustersSolapados: [],
+  };
+}

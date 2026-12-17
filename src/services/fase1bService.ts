@@ -5,6 +5,7 @@ import { getPermisosSRS } from '../utils/srsPermissions';
 import { actualizarCaso, registrarLog } from './firebaseService';
 import { encolarCorreoNormativo } from './mailNotificationService';
 import { resolveIaEndpoint } from '../config/backendConfig';
+import { limpiarUndefinedProfundo } from '../utils/firestoreSanitizer';
 import {
   contarVoBosPendientes,
   crearInformeFase1BVacio,
@@ -54,9 +55,9 @@ export async function activarFase1B(params: {
 }> {
   try {
     const { currentRole, userEmail } = useAuthStore.getState();
-    const permitido = currentRole === 'ESAVI_INSTITUCIONAL' || currentRole === 'SECRETARIADO';
+    const permitido = currentRole === 'SECRETARIADO';
     if (!permitido) {
-      throw new Error('Solo ESAVI Institucional o Secretariado SRS pueden activar la Fase 1B.');
+      throw new Error('Acceso exclusivo del Secretariado SRS para activar la Fase 1B.');
     }
 
     const analistaClean = params.analistaEmail.trim().toLowerCase();
@@ -80,7 +81,7 @@ export async function activarFase1B(params: {
     };
 
     if (import.meta.env.VITE_USE_API === 'true') {
-      await setDoc(doc(db, 'INFORME_SRS_1B', params.idCaso), nuevoInforme, { merge: true });
+      await setDoc(doc(db, 'INFORME_SRS_1B', params.idCaso), limpiarUndefinedProfundo(nuevoInforme), { merge: true });
       await actualizarCaso(params.idCaso, {
         fase1b_activa: true,
         fase1b_activada_por: activadoPor,
@@ -111,6 +112,71 @@ export async function activarFase1B(params: {
     return { success: true, data: nuevoInforme };
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error activando Fase 1B';
+    return { success: false, error: message };
+  }
+}
+
+export async function reasignarEquipoFase1B(params: {
+  idCaso: string;
+  analistaEmail: string;
+  coordinadorEmail: string;
+  apoyoEmail?: string;
+}): Promise<{
+  success: boolean;
+  equipoRegulatorio?: { coordinador: string; analista: string; apoyo: string };
+  error?: string;
+}> {
+  try {
+    assertSecretariadoRole();
+    const { currentRole, userSubRoleSRS, userEmail } = useAuthStore.getState();
+    const perms = getPermisosSRS({ role: currentRole, subRoleSRS: userSubRoleSRS, userEmail });
+    if (perms.isApoyo) {
+      throw new Error('El perfil Secretariado Apoyo no tiene permisos para reasignar roles.');
+    }
+
+    const analistaClean = params.analistaEmail.trim().toLowerCase();
+    const coordClean = params.coordinadorEmail.trim().toLowerCase();
+    const apoyoClean = (params.apoyoEmail || '').trim().toLowerCase();
+    if (!analistaClean || !coordClean) {
+      throw new Error('Coordinador y Analista son obligatorios.');
+    }
+
+    const nuevoEquipoReg = {
+      coordinador: coordClean,
+      analista: analistaClean,
+      apoyo: apoyoClean,
+    };
+
+    const usuario = userEmail || currentRole || 'Secretariado SRS';
+
+    if (import.meta.env.VITE_USE_API === 'true') {
+      await actualizarCaso(params.idCaso, {
+        equipo_regulatorio_json: JSON.stringify(nuevoEquipoReg),
+      });
+
+      const ref1B = doc(db, 'INFORME_SRS_1B', params.idCaso);
+      const snap1B = await getDoc(ref1B);
+      if (snap1B.exists()) {
+        await setDoc(
+          ref1B,
+          limpiarUndefinedProfundo({
+            analistaAsignado: analistaClean,
+            coordinadorNacional: coordClean,
+          }),
+          { merge: true }
+        );
+      }
+
+      await registrarLog(
+        params.idCaso,
+        usuario,
+        `Reasignó roles de Investigación Regulatoria (Fase 1B): Coordinador = ${coordClean}, Analista = ${analistaClean}.`
+      );
+    }
+
+    return { success: true, equipoRegulatorio: nuevoEquipoReg };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Error reasignando roles de Fase 1B';
     return { success: false, error: message };
   }
 }
@@ -170,17 +236,17 @@ export async function guardarSeccionFase1B<K extends SeccionFase1BKey>(params: {
     const vobosPendientes = contarVoBosPendientes(informeActualizado);
 
     if (import.meta.env.VITE_USE_API === 'true') {
-      await setDoc(doc(db, 'INFORME_SRS_1B', params.idCaso), informeActualizado, { merge: true });
+      await setDoc(doc(db, 'INFORME_SRS_1B', params.idCaso), limpiarUndefinedProfundo(informeActualizado), { merge: true });
 
       const caseUpdates: Record<string, unknown> = {
         fase1b_vobos_pendientes: vobosPendientes,
       };
       if (params.seccion === 'brighton') {
-        caseUpdates.brighton_publicado_json = {
+        caseUpdates.brighton_publicado_json = limpiarUndefinedProfundo({
           ...(params.datos as unknown as Record<string, unknown>),
           actualizadoPor: usuario,
           fechaActualizacion: ahora,
-        };
+        });
       }
       await actualizarCaso(params.idCaso, caseUpdates);
 
@@ -270,7 +336,7 @@ export async function emitirVoBoSeccionFase1B(params: {
     }
 
     if (import.meta.env.VITE_USE_API === 'true') {
-      await setDoc(doc(db, 'INFORME_SRS_1B', params.idCaso), informeActualizado, { merge: true });
+      await setDoc(doc(db, 'INFORME_SRS_1B', params.idCaso), limpiarUndefinedProfundo(informeActualizado), { merge: true });
 
       const caseUpdates: Record<string, unknown> = {
         fase1b_vobos_pendientes: vobosPendientes,

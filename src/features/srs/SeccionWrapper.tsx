@@ -23,6 +23,9 @@ interface SeccionWrapperProps {
   numero: number;
   titulo: string;
   subtitulo?: string;
+  momentoFlujo?: string;
+  responsablesLabel?: string;
+  esRelevanteAhora?: boolean;
   estadoSeccion: EstadoSeccion1B;
   voboEstado: EstadoVoBo1B;
   voboObservacion?: string;
@@ -30,6 +33,8 @@ interface SeccionWrapperProps {
   actualizadoPor?: string;
   canEdit: boolean;
   canVoBo: boolean;
+  canCoordinadorOverride?: boolean;
+  analistaEmail?: string;
   saving: boolean;
   defaultExpanded?: boolean;
   lockedMessage?: string;
@@ -42,6 +47,9 @@ export default function SeccionWrapper({
   numero,
   titulo,
   subtitulo,
+  momentoFlujo,
+  responsablesLabel,
+  esRelevanteAhora = false,
   estadoSeccion,
   voboEstado,
   voboObservacion,
@@ -49,6 +57,8 @@ export default function SeccionWrapper({
   actualizadoPor,
   canEdit,
   canVoBo,
+  canCoordinadorOverride = false,
+  analistaEmail,
   saving,
   defaultExpanded = false,
   lockedMessage,
@@ -57,6 +67,21 @@ export default function SeccionWrapper({
   children,
 }: SeccionWrapperProps) {
   const [obsInput, setObsInput] = useState('');
+  const [edicionCoordinadorActiva, setEdicionCoordinadorActiva] = useState(false);
+  const [reabiertaParaActualizar, setReabiertaParaActualizar] = useState(false);
+
+  const enEsperaDeVoBo = estadoSeccion === 'LISTO_PARA_VOBO';
+  const aprobadaYBloqueada = voboEstado === 'APROBADO_VOBO' && !reabiertaParaActualizar;
+  const puedeEditarAhora =
+    !enEsperaDeVoBo &&
+    !aprobadaYBloqueada &&
+    (canEdit || (Boolean(canCoordinadorOverride) && edicionCoordinadorActiva));
+
+  const handleTriggerSave = (dest: EstadoSeccion1B) => {
+    setReabiertaParaActualizar(false);
+    setEdicionCoordinadorActiva(false);
+    onSave(dest);
+  };
 
   const getEstadoChip = () => {
     if (estadoSeccion === 'LISTO_PARA_VOBO') {
@@ -82,20 +107,51 @@ export default function SeccionWrapper({
   };
 
   return (
-    <Accordion defaultExpanded={defaultExpanded} sx={{ mb: 2, border: '1px solid #e0e0e0' }}>
-      <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ bgcolor: '#f9fafb' }}>
+    <Accordion
+      defaultExpanded={defaultExpanded}
+      sx={{
+        mb: 2,
+        border: esRelevanteAhora && !lockedMessage ? '2px solid' : '1px solid',
+        borderColor: esRelevanteAhora && !lockedMessage ? 'primary.main' : '#e0e0e0',
+      }}
+    >
+      <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ bgcolor: esRelevanteAhora && !lockedMessage ? '#f0f7ff' : '#f9fafb' }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', width: '100%', pr: 2, gap: 1 }}>
           <Box>
             <Typography variant="subtitle1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
               {numero}. {titulo}
             </Typography>
             {subtitulo && (
-              <Typography variant="caption" color="text.secondary">
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                 {subtitulo}
               </Typography>
             )}
+            {(momentoFlujo || responsablesLabel) && (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                {momentoFlujo && (
+                  <Chip
+                    label={`Momento: ${momentoFlujo}`}
+                    size="small"
+                    color={esRelevanteAhora && !lockedMessage ? 'primary' : 'default'}
+                    variant={esRelevanteAhora && !lockedMessage ? 'filled' : 'outlined'}
+                    sx={{ height: 20, fontSize: '0.7rem' }}
+                  />
+                )}
+                {responsablesLabel && (
+                  <Chip
+                    label={responsablesLabel}
+                    size="small"
+                    variant="outlined"
+                    sx={{ height: 20, fontSize: '0.7rem' }}
+                  />
+                )}
+              </Box>
+            )}
           </Box>
           <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+            {esRelevanteAhora && !lockedMessage && (
+              <Chip label="Aplica en fase actual" size="small" color="primary" variant="outlined" />
+            )}
             {getEstadoChip()}
             {getVoBoChip()}
           </Box>
@@ -115,16 +171,34 @@ export default function SeccionWrapper({
         )}
 
         {voboEstado === 'APROBADO_VOBO' && (
-          <Alert severity="success" sx={{ mb: 2 }}>
+          <Alert
+            severity="success"
+            sx={{ mb: 2 }}
+            action={
+              !reabiertaParaActualizar && (canEdit || canCoordinadorOverride) ? (
+                <Button
+                  color="inherit"
+                  size="small"
+                  variant="outlined"
+                  onClick={() => {
+                    setReabiertaParaActualizar(true);
+                    if (canCoordinadorOverride && !canEdit) setEdicionCoordinadorActiva(true);
+                  }}
+                >
+                  Reabrir sección para actualizar
+                </Button>
+              ) : undefined
+            }
+          >
             Sección validada con <strong>VoBo</strong> por {voboPor || 'Secretariado Coordinador'}.
           </Alert>
         )}
 
-        <fieldset disabled={Boolean(lockedMessage) || !canEdit} style={{ border: 'none', padding: 0, margin: 0 }}>
+        <fieldset disabled={Boolean(lockedMessage) || !puedeEditarAhora} style={{ border: 'none', padding: 0, margin: 0 }}>
           {children}
         </fieldset>
 
-        {!lockedMessage && (canEdit || canVoBo) && (
+        {!lockedMessage && (canEdit || canVoBo || canCoordinadorOverride) && (
           <>
             <Divider sx={{ my: 2 }} />
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -134,32 +208,75 @@ export default function SeccionWrapper({
                 </Typography>
               )}
 
-              {canEdit && (
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, justifyContent: 'flex-end' }}>
-                  <Button
-                    variant="outlined"
-                    color="primary"
-                    size="small"
-                    startIcon={saving ? <CircularProgress size={16} /> : <SaveIcon />}
-                    disabled={saving}
-                    onClick={() => onSave('BORRADOR')}
-                  >
-                    Guardar Borrador
-                  </Button>
-                  <Button
-                    variant="contained"
-                    color="secondary"
-                    size="small"
-                    startIcon={saving ? <CircularProgress size={16} /> : <SendIcon />}
-                    disabled={saving}
-                    onClick={() => onSave('LISTO_PARA_VOBO')}
-                  >
-                    Marcar Lista para VoBo (Notificar Coordinador)
-                  </Button>
+              {enEsperaDeVoBo && !canVoBo && (
+                <Alert severity="info">
+                  <strong>En espera de revisión:</strong> Esta sección fue enviada a VoBo del Coordinador Nacional. Si requiere ajustes tras su revisión, volverá a habilitarse para edición.
+                </Alert>
+              )}
+
+              {puedeEditarAhora && (
+                <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.75 }}>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, justifyContent: 'flex-end' }}>
+                    {edicionCoordinadorActiva && !canEdit && (
+                      <Button
+                        variant="text"
+                        color="inherit"
+                        size="small"
+                        onClick={() => {
+                          setEdicionCoordinadorActiva(false);
+                          setReabiertaParaActualizar(false);
+                        }}
+                      >
+                        Cancelar edición directa
+                      </Button>
+                    )}
+                    <Button
+                      variant="outlined"
+                      color="primary"
+                      size="small"
+                      startIcon={saving ? <CircularProgress size={16} /> : <SaveIcon />}
+                      disabled={saving}
+                      onClick={() => handleTriggerSave('BORRADOR')}
+                    >
+                      Guardar Borrador
+                    </Button>
+                    <Button
+                      variant="contained"
+                      color="secondary"
+                      size="small"
+                      startIcon={saving ? <CircularProgress size={16} /> : <SendIcon />}
+                      disabled={saving}
+                      onClick={() => handleTriggerSave('LISTO_PARA_VOBO')}
+                    >
+                      Enviar a VoBo del Coordinador
+                    </Button>
+                  </Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'right' }}>
+                    <strong>Guardar Borrador:</strong> guarda su avance sin enviar a revisión. <strong>Enviar a VoBo:</strong> bloquea temporalmente la edición y notifica al Coordinador Nacional para que apruebe u observe.
+                  </Typography>
                 </Box>
               )}
 
-              {canVoBo && estadoSeccion === 'LISTO_PARA_VOBO' && (
+              {!enEsperaDeVoBo && !aprobadaYBloqueada && canCoordinadorOverride && !puedeEditarAhora && (
+                <Alert
+                  severity="info"
+                  action={
+                    <Button
+                      color="inherit"
+                      size="small"
+                      variant="outlined"
+                      onClick={() => setEdicionCoordinadorActiva(true)}
+                      sx={{ whiteSpace: 'nowrap' }}
+                    >
+                      Editar directamente (Coordinador)
+                    </Button>
+                  }
+                >
+                  <strong>En elaboración por el Analista SRS</strong> ({analistaEmail || 'sin asignar'}). Cuando el Analista envíe la sección a VoBo, aquí aparecerán sus botones de aprobación o devolución.
+                </Alert>
+              )}
+
+              {canVoBo && enEsperaDeVoBo && (
                 <Box sx={{ p: 2, bgcolor: '#fff8e1', borderRadius: 1, border: '1px solid #ffe082' }}>
                   <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mb: 1 }}>
                     Revisión y VoBo del Coordinador Nacional / Secretariado Coordinador

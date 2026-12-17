@@ -33,6 +33,7 @@ import {
   validarCierreFase8,
 } from '../../services/fases789Service';
 import type { AccionRequerida, OficioDecisionF7, SeguimientoAccion } from '../../types/fases789';
+import PostConafavStepper from '../srs/PostConafavStepper';
 
 export default function SeguimientoAcciones() {
   const { id } = useParams();
@@ -259,6 +260,14 @@ export default function SeguimientoAcciones() {
       {feedback && (
         <Alert severity={feedback.tipo} sx={{ mb: 2 }} onClose={() => setFeedback(null)}>
           {feedback.texto}
+        </Alert>
+      )}
+
+      <PostConafavStepper estadoFlujo={estadoFlujo} />
+
+      {srsPerms.isSecretariado && faseActivaParaEditar && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          <strong>Vista de consulta SRS (Paso 8 en curso):</strong> Esta etapa corresponde al Referente ESAVI Institucional asignado a las acciones requeridas. Cuando envíe el cierre de acciones, el expediente pasará automáticamente a Fase 9 para evaluación del Analista SRS.
         </Alert>
       )}
 

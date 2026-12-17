@@ -89,12 +89,11 @@ service cloud.firestore {
     // Conglomerados / Clústeres de casos ESAVI
     match /CONGLOMERADOS/{clusterId} {
       allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated() && (
+      allow create, update, delete: if isAuthenticated() && (
         getUserRole() == 'ESAVI_INSTITUCIONAL' ||
         getUserRole() == 'SECRETARIADO' ||
         getUserRole() == 'ADMIN'
       );
-      allow delete: if isAuthenticated() && (getUserRole() == 'SECRETARIADO' || getUserRole() == 'ADMIN');
     }
 
     // Catálogo normalizado de eventos ESAVI

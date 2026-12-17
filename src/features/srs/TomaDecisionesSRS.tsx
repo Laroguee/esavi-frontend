@@ -25,6 +25,8 @@ import SaveIcon from '@mui/icons-material/Save';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import SendIcon from '@mui/icons-material/Send';
 import CancelIcon from '@mui/icons-material/Cancel';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import { useAuthStore, type MockUser } from '../../store/useAuthStore';
 import { useCasesStore } from '../../store/useCasesStore';
 import { listarUsuarios } from '../../services/adminService';
@@ -38,6 +40,7 @@ import {
 } from '../../services/fases789Service';
 import type { AccionRequerida, DestinatarioOficioF7, OficioDecisionF7 } from '../../types/fases789';
 import ModalCierreDirecto from './ModalCierreDirecto';
+import PostConafavStepper from './PostConafavStepper';
 
 export default function TomaDecisionesSRS() {
   const { id } = useParams();
@@ -255,7 +258,38 @@ export default function TomaDecisionesSRS() {
               {saving ? 'Guardando...' : 'Guardar Borrador'}
             </Button>
           )}
-          {canValidateActions && (
+          {!oficio.cerradoFase7 && (
+          <Paper variant="outlined" sx={{ p: 2, mb: 2.5, bgcolor: '#f8fafc' }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mb: 1 }}>
+              Checklist de Requisitos para Remitir a Fase 8 (Paso 7.2 — Coordinador SRS):
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+              <Chip
+                size="small"
+                icon={acciones.length > 0 ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
+                color={acciones.length > 0 ? 'success' : 'warning'}
+                variant={acciones.length > 0 ? 'filled' : 'outlined'}
+                label="1. Al menos 1 acción con referente"
+              />
+              <Chip
+                size="small"
+                icon={oficio.archivoFirmadoNombre ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
+                color={oficio.archivoFirmadoNombre ? 'success' : 'warning'}
+                variant={oficio.archivoFirmadoNombre ? 'filled' : 'outlined'}
+                label="2. Oficio escaneado firmado por UVS"
+              />
+              <Chip
+                size="small"
+                icon={oficio.acuerdosReunion.trim().length > 0 ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
+                color={oficio.acuerdosReunion.trim().length > 0 ? 'success' : 'warning'}
+                variant={oficio.acuerdosReunion.trim().length > 0 ? 'filled' : 'outlined'}
+                label="3. Notas y acuerdos con referentes"
+              />
+            </Stack>
+          </Paper>
+        )}
+
+        {canValidateActions && (
             <Button
               variant="outlined"
               color="error"
@@ -271,6 +305,17 @@ export default function TomaDecisionesSRS() {
       {feedback && (
         <Alert severity={feedback.tipo} sx={{ mb: 2 }} onClose={() => setFeedback(null)}>
           {feedback.texto}
+        </Alert>
+      )}
+
+      <PostConafavStepper
+        estadoFlujo={casoActual?.estadoFlujo || 'DICTAMINADO'}
+        borradorOficioListo={acciones.length > 0}
+      />
+
+      {!canValidateActions && !oficio.cerradoFase7 && canEditRedaccion && (
+        <Alert severity="info" sx={{ mb: 3 }}>
+          <strong>Tu rol en Fase 7 (Paso 7.1 — Analista SRS):</strong> Redacta el resumen, agrega las medidas por referente y pulsa <em>Guardar Borrador</em>. La remisión oficial a Referentes (Paso 7.2) o el Cierre Directo corresponden exclusivamente al Coordinador Nacional SRS.
         </Alert>
       )}
 
@@ -631,6 +676,37 @@ export default function TomaDecisionesSRS() {
             />
           </Grid>
         </Grid>
+
+        {!oficio.cerradoFase7 && (
+          <Paper variant="outlined" sx={{ p: 2, mb: 2.5, bgcolor: '#f8fafc' }}>
+            <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mb: 1 }}>
+              Checklist de Requisitos para Remitir a Fase 8 (Paso 7.2 — Coordinador SRS):
+            </Typography>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+              <Chip
+                size="small"
+                icon={acciones.length > 0 ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
+                color={acciones.length > 0 ? 'success' : 'warning'}
+                variant={acciones.length > 0 ? 'filled' : 'outlined'}
+                label="1. Al menos 1 acción con referente"
+              />
+              <Chip
+                size="small"
+                icon={oficio.archivoFirmadoNombre ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
+                color={oficio.archivoFirmadoNombre ? 'success' : 'warning'}
+                variant={oficio.archivoFirmadoNombre ? 'filled' : 'outlined'}
+                label="2. Oficio escaneado firmado por UVS"
+              />
+              <Chip
+                size="small"
+                icon={oficio.acuerdosReunion.trim().length > 0 ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
+                color={oficio.acuerdosReunion.trim().length > 0 ? 'success' : 'warning'}
+                variant={oficio.acuerdosReunion.trim().length > 0 ? 'filled' : 'outlined'}
+                label="3. Notas y acuerdos con referentes"
+              />
+            </Stack>
+          </Paper>
+        )}
 
         {canValidateActions && (
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ justifyContent: 'flex-end' }}>

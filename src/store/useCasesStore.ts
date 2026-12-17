@@ -25,8 +25,8 @@ import {
   compararOrdenEstado,
 } from '../config/workflowConfig';
 import type { Conglomerado } from '../utils/clusterDetector';
-import { listarConglomerados, crearConglomerado } from '../services/clusterService';
-import { activarFase1B } from '../services/fase1bService';
+import { listarConglomerados, crearConglomerado, agregarCasosAConglomerado, quitarCasoDeConglomerado, eliminarConglomeradoCompleto } from '../services/clusterService';
+import { activarFase1B, reasignarEquipoFase1B } from '../services/fase1bService';
 import { ejecutarCierreDirectoService } from '../services/fases789Service';
 import type { FaseOrigenCierreDirecto } from '../types/fases789';
 
@@ -120,7 +120,7 @@ export interface CasoESAVI {
   anexoVI_fecha_completado?: string;
   anexoVII_fecha_completado?: string;
   evaluaciones_fase5?: Record<string, { estado: 'aprobado' | 'observado' | ''; observacion: string; }>;
-  dictamenData?: { clasificacionFinal: string; justificacionCausalidad: string; recomendaciones: string; };
+  dictamenData?: { clasificacionFinal: string; clasificacionDescripcion?: string; justificacionCausalidad: string; recomendaciones: string; };
   historial_cambios?: { id: string; fecha: string; usuario: string; accion: string; rol?: string }[];
   notasOficializacion?: string;
   notasPreFase4?: string;
@@ -166,12 +166,27 @@ interface CasesState {
   cargarDatosBackend: () => Promise<void>;
   cargarConglomerados: () => Promise<void>;
   registrarConglomeradoStore: (payload: Omit<Conglomerado, 'idCluster' | 'fechaCreacion'>) => Promise<{ success: boolean; data?: Conglomerado; error?: string }>;
+  agregarCasosAConglomeradoStore: (params: {
+    idCluster: string;
+    casosNuevosIds: string[];
+  }) => Promise<{ success: boolean; data?: Conglomerado; error?: string }>;
+  quitarCasoDeConglomeradoStore: (params: {
+    idCluster: string;
+    idCaso: string;
+  }) => Promise<{ success: boolean; clusterEliminado?: boolean; error?: string }>;
+  eliminarConglomeradoStore: (idCluster: string) => Promise<{ success: boolean; error?: string }>;
   activarFase1BStore: (params: {
     idCaso: string;
     nca: string;
     analistaEmail: string;
     origenAsignacion: 'GOOGLE_SHEETS_NCA' | 'MANUAL';
     coordinadorEmail: string;
+  }) => Promise<{ success: boolean; error?: string }>;
+  reasignarEquipoFase1BStore: (params: {
+    idCaso: string;
+    analistaEmail: string;
+    coordinadorEmail: string;
+    apoyoEmail?: string;
   }) => Promise<{ success: boolean; error?: string }>;
   sincronizarResumenFase1BStore: (
     idCaso: string,
@@ -629,6 +644,180 @@ export const useCasesStore = create<CasesState>()(
         }
       },
 
+      agregarCasosAConglomeradoStore: async ({ idCluster, casosNuevosIds }) => {
+        try {
+          const clusterActual = get().conglomerados.find((c) => c.idCluster === idCluster);
+          if (!clusterActual) {
+            return { success: false, error: 'No se encontró el conglomerado existente.' };
+          }
+          const userEmail = useAuthStore.getState().userEmail || 'Sistema';
+          const userRole = useAuthStore.getState().currentRole || 'Sistema';
+
+          let clusterActualizado: Conglomerado;
+          if (import.meta.env.VITE_USE_API === 'true') {
+            const res = await agregarCasosAConglomerado({
+              idCluster,
+              clusterActual,
+              casosNuevosIds,
+              usuario: userEmail,
+            });
+            if (!res.success || !res.data) {
+              return { success: false, error: res.error || 'No se pudo actualizar el conglomerado.' };
+            }
+            clusterActualizado = res.data;
+          } else {
+            clusterActualizado = {
+              ...clusterActual,
+              casosIds: Array.from(new Set([...clusterActual.casosIds, ...casosNuevosIds])),
+            };
+          }
+
+          set((state) => ({
+            conglomerados: state.conglomerados.map((c) =>
+              c.idCluster === idCluster ? clusterActualizado : c
+            ),
+            casos: state.casos.map((caso) => {
+              if (!casosNuevosIds.includes(caso.id)) return caso;
+              const prevIds = caso.clusterIds || [];
+              return {
+                ...caso,
+                clusterIds: prevIds.includes(idCluster) ? prevIds : [...prevIds, idCluster],
+                historial_cambios: [
+                  {
+                    id: Date.now().toString(),
+                    fecha: dayjs().format('DD/MM/YYYY HH:mm A'),
+                    usuario: userEmail,
+                    rol: userRole,
+                    accion: `Caso agregado al conglomerado existente ${clusterActualizado.distintivo} (${idCluster}).`,
+                  },
+                  ...(caso.historial_cambios || []),
+                ],
+              };
+            }),
+          }));
+
+          return { success: true, data: clusterActualizado };
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : 'Error agregando casos al conglomerado';
+          return { success: false, error: message };
+        }
+      },
+
+      quitarCasoDeConglomeradoStore: async ({ idCluster, idCaso }) => {
+        try {
+          const clusterActual = get().conglomerados.find((c) => c.idCluster === idCluster);
+          if (!clusterActual) {
+            return { success: false, error: 'No se encontró el conglomerado indicado.' };
+          }
+          const userEmail = useAuthStore.getState().userEmail || 'Sistema';
+          const userRole = useAuthStore.getState().currentRole || 'Sistema';
+
+          let clusterEliminado = false;
+          let clusterActualizado: Conglomerado | undefined;
+
+          if (import.meta.env.VITE_USE_API === 'true') {
+            const res = await quitarCasoDeConglomerado({
+              idCluster,
+              clusterActual,
+              idCaso,
+              usuario: userEmail,
+            });
+            if (!res.success) {
+              return { success: false, error: res.error || 'No se pudo desvincular el caso del conglomerado.' };
+            }
+            clusterEliminado = Boolean(res.clusterEliminado);
+            clusterActualizado = res.data;
+          } else {
+            const restantes = (clusterActual.casosIds || []).filter((cid) => cid !== idCaso);
+            clusterEliminado = restantes.length === 0;
+            clusterActualizado = clusterEliminado
+              ? undefined
+              : { ...clusterActual, casosIds: restantes };
+          }
+
+          set((state) => ({
+            conglomerados: clusterEliminado
+              ? state.conglomerados.filter((c) => c.idCluster !== idCluster)
+              : state.conglomerados.map((c) =>
+                  c.idCluster === idCluster && clusterActualizado ? clusterActualizado : c
+                ),
+            casos: state.casos.map((caso) => {
+              if (caso.id !== idCaso) return caso;
+              return {
+                ...caso,
+                clusterIds: (caso.clusterIds || []).filter((cid) => cid !== idCluster),
+                historial_cambios: [
+                  {
+                    id: Date.now().toString(),
+                    fecha: dayjs().format('DD/MM/YYYY HH:mm A'),
+                    usuario: userEmail,
+                    rol: userRole,
+                    accion: `Caso desvinculado del conglomerado ${clusterActual.distintivo} (${idCluster}).`,
+                  },
+                  ...(caso.historial_cambios || []),
+                ],
+              };
+            }),
+          }));
+
+          return { success: true, clusterEliminado };
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : 'Error quitando caso del conglomerado';
+          return { success: false, error: message };
+        }
+      },
+
+      eliminarConglomeradoStore: async (idCluster) => {
+        try {
+          const clusterActual = get().conglomerados.find((c) => c.idCluster === idCluster);
+          if (!clusterActual) {
+            return { success: false, error: 'No se encontró el conglomerado a eliminar.' };
+          }
+          const userEmail = useAuthStore.getState().userEmail || 'Sistema';
+          const userRole = useAuthStore.getState().currentRole || 'Sistema';
+
+          if (import.meta.env.VITE_USE_API === 'true') {
+            const res = await eliminarConglomeradoCompleto({
+              idCluster,
+              clusterActual,
+              usuario: userEmail,
+            });
+            if (!res.success) {
+              return { success: false, error: res.error || 'No se pudo eliminar el conglomerado.' };
+            }
+          }
+
+          const afectados = new Set(clusterActual.casosIds || []);
+          set((state) => ({
+            conglomerados: state.conglomerados.filter((c) => c.idCluster !== idCluster),
+            casos: state.casos.map((caso) => {
+              if (!afectados.has(caso.id) && !(caso.clusterIds || []).includes(idCluster)) {
+                return caso;
+              }
+              return {
+                ...caso,
+                clusterIds: (caso.clusterIds || []).filter((cid) => cid !== idCluster),
+                historial_cambios: [
+                  {
+                    id: Date.now().toString(),
+                    fecha: dayjs().format('DD/MM/YYYY HH:mm A'),
+                    usuario: userEmail,
+                    rol: userRole,
+                    accion: `Se eliminó el conglomerado ${clusterActual.distintivo} (${idCluster}) del expediente.`,
+                  },
+                  ...(caso.historial_cambios || []),
+                ],
+              };
+            }),
+          }));
+
+          return { success: true };
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : 'Error eliminando conglomerado';
+          return { success: false, error: message };
+        }
+      },
+
       crearCaso: async (nuevoCaso) => {
         set((state) => ({ casos: [nuevoCaso, ...state.casos] }));
       },
@@ -1019,14 +1208,27 @@ export const useCasesStore = create<CasesState>()(
       },
 
       asignarEquipoRegulatorio: async (idCaso, datosEquipo) => {
-        if (import.meta.env.VITE_USE_API === 'true') {
-          await actualizarCaso(idCaso, { equipo_regulatorio_json: JSON.stringify(datosEquipo) });
+        const equipoNorm = {
+          coordinador: (datosEquipo.coordinador || '').trim().toLowerCase(),
+          analista: (datosEquipo.analista || '').trim().toLowerCase(),
+          apoyo: (datosEquipo.apoyo || '').trim().toLowerCase(),
+        };
+        const casoTarget = get().casos.find(c => c.id === idCaso);
+        if (casoTarget?.fase1bActiva && useAuthStore.getState().currentRole === 'SECRETARIADO') {
+          await reasignarEquipoFase1B({
+            idCaso,
+            coordinadorEmail: equipoNorm.coordinador,
+            analistaEmail: equipoNorm.analista,
+            apoyoEmail: equipoNorm.apoyo,
+          });
+        } else if (import.meta.env.VITE_USE_API === 'true') {
+          await actualizarCaso(idCaso, { equipo_regulatorio_json: JSON.stringify(equipoNorm) });
           await registrarLog(idCaso, useAuthStore.getState().userEmail || 'sistema', 'Se ha conformado el Equipo Regulatorio interno del Secretariado SRS.');
         }
 
         set((state) => ({
           casos: state.casos.map((c) => 
-            c.id === idCaso ? { ...c, equipoRegulatorio: datosEquipo } : c
+            c.id === idCaso ? { ...c, equipoRegulatorio: equipoNorm } : c
           )
         }));
       },
@@ -1114,6 +1316,36 @@ export const useCasesStore = create<CasesState>()(
                       usuario: activadoPor,
                       rol: useAuthStore.getState().currentRole || '',
                       accion: `Activó Fase 1B. Analista asignado: ${equipoReg.analista} (${params.origenAsignacion}).`,
+                    },
+                    ...(caso.historial_cambios || []),
+                  ],
+                }
+              : caso
+          ),
+        }));
+        return { success: true };
+      },
+
+      reasignarEquipoFase1BStore: async (params) => {
+        const res = await reasignarEquipoFase1B(params);
+        if (!res.success || !res.equipoRegulatorio) {
+          return { success: false, error: res.error };
+        }
+        const equipoReg = res.equipoRegulatorio;
+        const actor = useAuthStore.getState().userEmail || useAuthStore.getState().currentRole || 'Secretariado SRS';
+        set((state) => ({
+          casos: state.casos.map((caso) =>
+            caso.id === params.idCaso
+              ? {
+                  ...caso,
+                  equipoRegulatorio: equipoReg,
+                  historial_cambios: [
+                    {
+                      id: Date.now().toString(),
+                      fecha: dayjs().format('DD/MM/YYYY HH:mm A'),
+                      usuario: actor,
+                      rol: useAuthStore.getState().currentRole || '',
+                      accion: `Reasignó roles de Fase 1B: Coordinador = ${equipoReg.coordinador}, Analista = ${equipoReg.analista}.`,
                     },
                     ...(caso.historial_cambios || []),
                   ],

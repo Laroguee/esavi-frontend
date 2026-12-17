@@ -1,5 +1,6 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { limpiarUndefinedProfundo } from '../utils/firestoreSanitizer';
 import {
   ORDEN_DIA_7_PUNTOS_POE,
   type AnexoVIIIInformeData,
@@ -49,6 +50,20 @@ export function crearReunionCierreVacia(
   };
 }
 
+function normalizarHoraTimeInput(hora?: unknown): string {
+  const raw = String(hora || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/^(\d{1,2}):(\d{2})/);
+  if (match) {
+    const hh = match[1].padStart(2, '0');
+    const mm = match[2];
+    if (Number(hh) >= 0 && Number(hh) <= 23 && Number(mm) >= 0 && Number(mm) <= 59) {
+      return `${hh}:${mm}`;
+    }
+  }
+  return '';
+}
+
 export function construirLineaTiempoInicial(params: {
   expediente: any;
   matriz?: any;
@@ -74,7 +89,7 @@ export function construirLineaTiempoInicial(params: {
     if (!f) return;
     candidatos.push({
       fecha: f,
-      hora: hora ? String(hora).trim() : undefined,
+      hora: normalizarHoraTimeInput(hora),
       fase,
       evento,
       fuente,
@@ -208,11 +223,11 @@ export async function guardarReunionCierreF5(
 ): Promise<{ success: boolean; error?: string }> {
   if (!idCaso) return { success: false, error: 'ID de caso inválido' };
   try {
-    const payload: ReunionCierreF5Data = {
+    const payload: ReunionCierreF5Data = limpiarUndefinedProfundo({
       ...data,
       idCaso,
       fechaActualizacion: new Date().toISOString(),
-    };
+    });
     await setDoc(doc(db, COLECCION_REUNION, idCaso), payload, { merge: true });
     return { success: true };
   } catch (error: any) {
@@ -237,11 +252,11 @@ export async function guardarAnexoVIII(
 ): Promise<{ success: boolean; error?: string }> {
   if (!idCaso) return { success: false, error: 'ID de caso inválido' };
   try {
-    const payload: AnexoVIIIInformeData = {
+    const payload: AnexoVIIIInformeData = limpiarUndefinedProfundo({
       ...data,
       idCaso,
       fechaActualizacion: new Date().toISOString(),
-    };
+    });
     await setDoc(doc(db, COLECCION_ANEXO_VIII, idCaso), payload, { merge: true });
     return { success: true };
   } catch (error: any) {

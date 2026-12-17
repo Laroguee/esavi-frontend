@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useCasesStore, type CasoESAVI } from '../../store/useCasesStore';
 import { getWorkflowMeta, esTurnoDelUsuario } from '../../config/workflowConfig';
-import { detectarAlertasConglomerados, type AlertaConglomeradoSugerida } from '../../utils/clusterDetector';
+import { detectarAlertasConglomerados, type AlertaConglomeradoSugerida, type Conglomerado } from '../../utils/clusterDetector';
 import { calcularSLAsPOE } from '../../utils/slaCalculator';
 import ModalConglomerado from './ModalConglomerado';
 
@@ -21,7 +21,7 @@ import ModalConglomerado from './ModalConglomerado';
 export default function Dashboard() {
   const navigate = useNavigate();
   const { currentRole, userSubRoleSRS, userInstitucionMacro } = useAuthStore();
-  const { eliminarCasoStore } = useCasesStore();
+  const { eliminarCasoStore, quitarCasoDeConglomeradoStore, eliminarConglomeradoStore } = useCasesStore();
 
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
   const [caseToDelete, setCaseToDelete] = useState<string | null>(null);
@@ -31,6 +31,13 @@ export default function Dashboard() {
   const [clusterModalModo, setClusterModalModo] = useState<'INSTITUCIONAL' | 'SECRETARIADO'>('INSTITUCIONAL');
   const [clusterModalCasos, setClusterModalCasos] = useState<CasoESAVI[]>([]);
   const [clusterModalAlerta, setClusterModalAlerta] = useState<AlertaConglomeradoSugerida | null>(null);
+  const [openGestionClusters, setOpenGestionClusters] = useState(false);
+  const [confirmClusterAction, setConfirmClusterAction] = useState<
+    | { tipo: 'QUITAR_CASO'; cluster: Conglomerado; idCaso: string }
+    | { tipo: 'ELIMINAR_CLUSTER'; cluster: Conglomerado }
+    | null
+  >(null);
+  const [procesandoCluster, setProcesandoCluster] = useState(false);
 
   const handleDeleteClick = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
@@ -49,12 +56,37 @@ export default function Dashboard() {
   // --- TRAEMOS LOS CASOS Y CONGLOMERADOS DEL STORE ---
   const casosGlobales = useCasesStore((state) => state.casos);
   const conglomerados = useCasesStore((state) => state.conglomerados);
+  const conglomeradosActivos = useMemo(
+    () => conglomerados.filter((c) => c.estado !== 'CERRADO'),
+    [conglomerados]
+  );
 
   const isSecretariado = currentRole === 'SECRETARIADO';
   const isSecretariadoApoyo = isSecretariado && userSubRoleSRS === 'APOYO';
   const isEsaviInstitucional = currentRole === 'ESAVI_INSTITUCIONAL';
   const canMultiSelectCluster = isSecretariado && !isSecretariadoApoyo;
   const canGestionarClusters = isEsaviInstitucional || canMultiSelectCluster;
+
+  const ejecutarConfirmacionCluster = async () => {
+    if (!confirmClusterAction) return;
+    setProcesandoCluster(true);
+    if (confirmClusterAction.tipo === 'QUITAR_CASO') {
+      const res = await quitarCasoDeConglomeradoStore({
+        idCluster: confirmClusterAction.cluster.idCluster,
+        idCaso: confirmClusterAction.idCaso,
+      });
+      if (res.success && res.clusterEliminado && filtroCluster === confirmClusterAction.cluster.idCluster) {
+        setFiltroCluster('Todos');
+      }
+    } else {
+      const res = await eliminarConglomeradoStore(confirmClusterAction.cluster.idCluster);
+      if (res.success && filtroCluster === confirmClusterAction.cluster.idCluster) {
+        setFiltroCluster('Todos');
+      }
+    }
+    setProcesandoCluster(false);
+    setConfirmClusterAction(null);
+  };
 
   // =========================================================================
   // ESTADOS PARA FILTROS DE BÚSQUEDA
@@ -127,8 +159,8 @@ export default function Dashboard() {
 
   const alertasConglomerados = useMemo(() => {
     if (!canGestionarClusters) return [];
-    return detectarAlertasConglomerados(casosGlobales, conglomerados, 30);
-  }, [canGestionarClusters, casosGlobales, conglomerados]);
+    return detectarAlertasConglomerados(casosGlobales, conglomeradosActivos, 30);
+  }, [canGestionarClusters, casosGlobales, conglomeradosActivos]);
 
   const abrirClusterDesdeAlerta = (alerta: AlertaConglomeradoSugerida) => {
     setClusterModalModo(isSecretariado ? 'SECRETARIADO' : 'INSTITUCIONAL');
@@ -275,7 +307,7 @@ export default function Dashboard() {
       
       <Paper elevation={2} sx={{ p: 2, mb: 3, bgcolor: '#f4f6f8' }}>
         <Grid container spacing={2} sx={{ alignItems: 'center' }}>
-          <Grid size={{ xs: 12, md: conglomerados.length > 0 ? 4 : 6 }}>
+          <Grid size={{ xs: 12, md: conglomeradosActivos.length > 0 ? 4 : 6 }}>
             <TextField
               fullWidth
               size="small"
@@ -317,7 +349,7 @@ export default function Dashboard() {
               <MenuItem value="Cerrado">Casos Cerrados</MenuItem>
             </TextField>
           </Grid>
-          <Grid size={{ xs: 12, md: conglomerados.length > 0 ? 3 : 3 }}>
+          <Grid size={{ xs: 12, md: 3 }}>
             <TextField
               select
               fullWidth
@@ -334,7 +366,7 @@ export default function Dashboard() {
               <MenuItem value="RIESGO CRÍTICO">Riesgo Crítico (Nacional)</MenuItem>
             </TextField>
           </Grid>
-          {conglomerados.length > 0 && (
+          {conglomeradosActivos.length > 0 && (
             <Grid size={{ xs: 12, md: 2 }}>
               <TextField
                 select
@@ -346,13 +378,29 @@ export default function Dashboard() {
                 sx={{ bgcolor: 'white' }}
               >
                 <MenuItem value="Todos">Todos</MenuItem>
-                {conglomerados.map((cl) => (
+                {conglomeradosActivos.map((cl) => (
                   <MenuItem key={cl.idCluster} value={cl.idCluster}>{cl.distintivo}</MenuItem>
                 ))}
               </TextField>
             </Grid>
           )}
         </Grid>
+        {canGestionarClusters && conglomeradosActivos.length > 0 && (
+          <Box sx={{ mt: 1.5, pt: 1.5, borderTop: '1px solid #e0e0e0', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+            <Typography variant="caption" color="text.secondary">
+              Conglomerados activos: <strong>{conglomeradosActivos.length}</strong> (puede quitar un caso desde la etiqueta &quot;×&quot; en la tabla o gestionar/eliminar clústeres completos).
+            </Typography>
+            <Button
+              size="small"
+              variant="outlined"
+              color="warning"
+              startIcon={<BubbleChartIcon />}
+              onClick={() => setOpenGestionClusters(true)}
+            >
+              Gestionar / Quitar Clústeres ({conglomeradosActivos.length})
+            </Button>
+          </Box>
+        )}
       </Paper>
 
       {canMultiSelectCluster && selectedCaseIds.length > 0 && (
@@ -402,7 +450,7 @@ export default function Dashboard() {
                 const meta = getWorkflowMeta(caso.estadoFlujo);
                 const miTurno = esTurnoDelUsuario({ estadoFlujo: caso.estadoFlujo, role: currentRole, subRoleSRS: userSubRoleSRS });
                 const isError = meta.esDevolucion;
-                const clustersCaso = conglomerados.filter((cl) => (caso.clusterIds || []).includes(cl.idCluster));
+                const clustersCaso = conglomeradosActivos.filter((cl) => (caso.clusterIds || []).includes(cl.idCluster));
                 const riesgoUpper = String(caso.riesgo || '').toUpperCase();
                 const riesgoColor = (riesgoUpper.includes('CRÍTICO') || riesgoUpper.includes('CRITICO')) ? 'error.main' :
                                     riesgoUpper.includes('ALTO') ? 'warning.main' :
@@ -434,15 +482,28 @@ export default function Dashboard() {
                         />
                       )}
                       {clustersCaso.map((cl) => (
-                        <Chip
+                        <Tooltip
                           key={cl.idCluster}
-                          icon={<BubbleChartIcon />}
-                          label={cl.distintivo}
-                          size="small"
-                          color="warning"
-                          variant="outlined"
-                          sx={{ mt: 0.5, mr: 0.5, maxWidth: 220 }}
-                        />
+                          title={canGestionarClusters ? `Clúster ${cl.distintivo} — clic en × para quitar de este caso` : cl.distintivo}
+                        >
+                          <Chip
+                            icon={<BubbleChartIcon />}
+                            label={cl.distintivo}
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            onClick={(e) => e.stopPropagation()}
+                            onDelete={
+                              canGestionarClusters
+                                ? (e) => {
+                                    e.stopPropagation();
+                                    setConfirmClusterAction({ tipo: 'QUITAR_CASO', cluster: cl, idCaso: caso.id });
+                                  }
+                                : undefined
+                            }
+                            sx={{ mt: 0.5, mr: 0.5, maxWidth: 240 }}
+                          />
+                        </Tooltip>
                       ))}
                     </TableCell>
                     <TableCell>{caso.paciente}</TableCell>
@@ -516,6 +577,98 @@ export default function Dashboard() {
         alertaOrigen={clusterModalAlerta}
         institucionAutomatica={userInstitucionMacro || clusterModalCasos[0]?.institucionMacro}
       />
+
+      {/* MODAL: GESTIONAR / QUITAR CLÚSTERES */}
+      <Dialog open={openGestionClusters} onClose={() => setOpenGestionClusters(false)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, bgcolor: 'warning.main', color: 'white' }}>
+          <BubbleChartIcon />
+          Gestionar / Quitar Conglomerados Activos ({conglomeradosActivos.length})
+        </DialogTitle>
+        <DialogContent dividers>
+          {conglomeradosActivos.length === 0 ? (
+            <Alert severity="info">No hay conglomerados activos registrados.</Alert>
+          ) : (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {conglomeradosActivos.map((cl) => (
+                <Paper key={cl.idCluster} variant="outlined" sx={{ p: 2, bgcolor: '#fafafa' }}>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 1 }}>
+                    <Box>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
+                        {cl.distintivo}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        ID: {cl.idCluster} · Lote: {cl.lote || 'N/D'} · Evento: {cl.eventoPrincipal || 'N/D'} · Origen: {cl.origen}
+                      </Typography>
+                    </Box>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      color="error"
+                      startIcon={<DeleteIcon />}
+                      onClick={() => setConfirmClusterAction({ tipo: 'ELIMINAR_CLUSTER', cluster: cl })}
+                    >
+                      Eliminar Clúster
+                    </Button>
+                  </Box>
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1 }}>
+                    {cl.casosIds.map((cid) => (
+                      <Chip
+                        key={cid}
+                        label={cid}
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        onDelete={() => setConfirmClusterAction({ tipo: 'QUITAR_CASO', cluster: cl, idCaso: cid })}
+                      />
+                    ))}
+                  </Box>
+                </Paper>
+              ))}
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setOpenGestionClusters(false)} variant="contained">
+            Cerrar
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* MODAL: CONFIRMACIÓN PARA QUITAR CASO DE CLÚSTER O ELIMINAR CLÚSTER */}
+      <Dialog open={Boolean(confirmClusterAction)} onClose={() => !procesandoCluster && setConfirmClusterAction(null)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ color: 'error.main' }}>
+          {confirmClusterAction?.tipo === 'QUITAR_CASO'
+            ? 'Quitar Caso del Conglomerado'
+            : 'Eliminar Conglomerado Completo'}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {confirmClusterAction?.tipo === 'QUITAR_CASO' ? (
+              <>
+                ¿Desea desvincular el expediente <strong>{confirmClusterAction.idCaso}</strong> del conglomerado{' '}
+                <strong>{confirmClusterAction.cluster.distintivo}</strong>?
+                {confirmClusterAction.cluster.casosIds.length <= 1 && (
+                  <> Al quedar vacío, el conglomerado también se eliminará.</>
+                )}
+              </>
+            ) : confirmClusterAction ? (
+              <>
+                ¿Está seguro de eliminar el conglomerado{' '}
+                <strong>{confirmClusterAction.cluster.distintivo}</strong> ({confirmClusterAction.cluster.casosIds.length}{' '}
+                caso(s))? Todos los casos asociados quedarán desvinculados.
+              </>
+            ) : null}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmClusterAction(null)} disabled={procesandoCluster} color="inherit">
+            Cancelar
+          </Button>
+          <Button onClick={ejecutarConfirmacionCluster} disabled={procesandoCluster} color="error" variant="contained">
+            {procesandoCluster ? 'Procesando...' : 'Sí, Quitar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* MODAL DE CONFIRMACIÓN DE ELIMINACIÓN */}
       <Dialog open={openDeleteDialog} onClose={() => setOpenDeleteDialog(false)}>

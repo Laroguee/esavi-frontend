@@ -16,6 +16,9 @@ import {
   MenuItem,
   Paper,
   Stack,
+  Step,
+  StepLabel,
+  Stepper,
   Table,
   TableBody,
   TableCell,
@@ -23,6 +26,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
@@ -309,6 +313,24 @@ export default function ReunionCierreFase5() {
     navigate(`/caso/${id}`);
   };
 
+  const handleIrAAnexoVIII = async () => {
+    if (!id || !form) return;
+    if (canEdit) {
+      await guardarReunionCierreF5(id, {
+        ...form,
+        anexoVIIIRevisado: anexoVIIIGuardado,
+        actualizadoPor: userEmail || 'Usuario',
+      });
+    }
+    navigate(`/informe-tecnico/${id}?from=reunion-cierre`);
+  };
+
+  const activeStepF5 = listoParaRemitir
+    ? 2
+    : puntosVerificados === 7 && form.minuta.trim().length > 0
+      ? 1
+      : 0;
+
   return (
     <Box sx={{ maxWidth: 1150, margin: '0 auto', pb: 8 }}>
       {/* BARRA SUPERIOR */}
@@ -359,6 +381,17 @@ export default function ReunionCierreFase5() {
 
       {/* PROGRESO GENERAL DE CIERRE */}
       <Paper variant="outlined" sx={{ p: 2, mb: 3, bgcolor: '#f8fafc' }}>
+        <Stepper activeStep={activeStepF5} alternativeLabel sx={{ mb: 2 }}>
+          <Step completed={puntosVerificados === 7 && form.minuta.trim().length > 0}>
+            <StepLabel>1. Sesión, 7 Puntos, Línea de Tiempo y Minuta</StepLabel>
+          </Step>
+          <Step completed={anexoVIIIGuardado}>
+            <StepLabel>2. Elaborar / Revisar Anexo VIII (con Borrador IA)</StepLabel>
+          </Step>
+          <Step completed={Boolean(form.cerrada)}>
+            <StepLabel>3. Remitir Expediente a Secretariado SRS</StepLabel>
+          </Step>
+        </Stepper>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, mb: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <FactCheckIcon color="primary" />
@@ -536,7 +569,25 @@ export default function ReunionCierreFase5() {
             <Stack spacing={2}>
               {form.ordenDia7Puntos.map((punto) => {
                 const def = ORDEN_DIA_7_PUNTOS_POE.find((d) => d.id === punto.id);
-                return (
+                const handleIrAAnexoVIII = async () => {
+    if (!id || !form) return;
+    if (canEdit) {
+      await guardarReunionCierreF5(id, {
+        ...form,
+        anexoVIIIRevisado: anexoVIIIGuardado,
+        actualizadoPor: userEmail || 'Usuario',
+      });
+    }
+    navigate(`/informe-tecnico/${id}?from=reunion-cierre`);
+  };
+
+  const activeStepF5 = listoParaRemitir
+    ? 2
+    : puntosVerificados === 7 && form.minuta.trim().length > 0
+      ? 1
+      : 0;
+
+  return (
                   <Paper
                     key={punto.id}
                     variant="outlined"
@@ -592,9 +643,11 @@ export default function ReunionCierreFase5() {
               </Box>
               {canEdit && (
                 <Stack direction="row" spacing={1}>
-                  <Button size="small" variant="outlined" onClick={handleRecargarLineaTiempo}>
-                    Sincronizar desde Expediente
-                  </Button>
+                  <Tooltip title="Vuelve a leer las fechas registradas en Fase 1A, Matriz de Riesgo y Anexos V, VI y VII para reconstruir la tabla cronológica.">
+                    <Button size="small" variant="outlined" onClick={handleRecargarLineaTiempo}>
+                      Regenerar línea de tiempo desde anexos
+                    </Button>
+                  </Tooltip>
                   <Button
                     size="small"
                     variant="outlined"
@@ -622,9 +675,9 @@ export default function ReunionCierreFase5() {
                 <TableHead sx={{ bgcolor: '#eeeeee' }}>
                   <TableRow>
                     <TableCell sx={{ fontWeight: 'bold', width: '16%' }}>Fecha</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '12%' }}>Hora</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '24%' }}>Fase / Etapa</TableCell>
-                    <TableCell sx={{ fontWeight: 'bold', width: '42%' }}>Evento / Hito Normativo</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '15%' }}>Hora (HH:mm)</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '22%' }}>Fase / Etapa</TableCell>
+                    <TableCell sx={{ fontWeight: 'bold', width: '41%' }}>Evento / Hito Normativo</TableCell>
                     {canEdit && <TableCell sx={{ width: '6%' }} />}
                   </TableRow>
                 </TableHead>
@@ -633,7 +686,7 @@ export default function ReunionCierreFase5() {
                     <TableRow>
                       <TableCell colSpan={canEdit ? 5 : 4} align="center">
                         <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
-                          Sin hitos cargados. Use &quot;Sincronizar desde Expediente&quot; o agregue hitos manualmente.
+                          Sin hitos cargados. Use &quot;Regenerar línea de tiempo desde anexos&quot; o agregue hitos manualmente.
                         </Typography>
                       </TableCell>
                     </TableRow>
@@ -655,9 +708,10 @@ export default function ReunionCierreFase5() {
                         <TableCell>
                           <TextField
                             fullWidth
+                            type="time"
                             size="small"
+                            slotProps={{ inputLabel: { shrink: true } }}
                             value={hito.hora || ''}
-                            placeholder="HH:mm"
                             onChange={(e) => {
                               const next = [...form.lineaTiempo];
                               next[idx] = { ...next[idx], hora: e.target.value };
@@ -746,9 +800,9 @@ export default function ReunionCierreFase5() {
           <Button
             variant="contained"
             color="info"
-            onClick={() => navigate(`/informe-tecnico/${id}`)}
+            onClick={handleIrAAnexoVIII}
           >
-            {anexoVIIIGuardado ? 'Ver / Editar Anexo VIII (Informe Técnico)' : 'Elaborar Anexo VIII (con Borrador IA)'}
+            {anexoVIIIGuardado ? 'Paso 2: Ver / Editar Anexo VIII (Informe Técnico)' : 'Paso 2: Elaborar Anexo VIII (con Borrador IA)'}
           </Button>
           {canEdit && (
             <Button
@@ -760,7 +814,7 @@ export default function ReunionCierreFase5() {
               onClick={handleFinalizarYRemitir}
               sx={{ fontWeight: 'bold' }}
             >
-              Finalizar Reunión de Cierre y Remitir a SRS
+              Paso 3: Finalizar Reunión de Cierre y Remitir a SRS
             </Button>
           )}
         </Stack>

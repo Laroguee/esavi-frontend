@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -168,6 +168,8 @@ function buildInitialAnexoVIII(params: {
 export default function InformeTecnico() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const fromReunionCierre = searchParams.get('from') === 'reunion-cierre';
   const { currentRole, userSubRoleSRS, userEmail } = useAuthStore();
   const { casos } = useCasesStore();
 
@@ -482,8 +484,44 @@ export default function InformeTecnico() {
           {iaAviso}
         </Alert>
       )}
+      {fromReunionCierre && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2, '@media print': { display: 'none' } }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              variant="outlined"
+              onClick={() => navigate(`/reunion-cierre/${id}`)}
+              sx={{ fontWeight: 'bold' }}
+            >
+              Volver a Reunión de Cierre (Paso 3)
+            </Button>
+          }
+        >
+          <strong>Paso 2 de Fase 5.1 (Anexo VIII):</strong> Genere o edite el Informe Técnico y haga clic en <em>Guardar Anexo VIII</em>; luego regrese a Reunión de Cierre para remitir el expediente a SRS.
+        </Alert>
+      )}
       {saveMsg && (
-        <Alert severity={saveMsg.tipo} sx={{ mb: 2, '@media print': { display: 'none' } }} onClose={() => setSaveMsg(null)}>
+        <Alert
+          severity={saveMsg.tipo}
+          sx={{ mb: 2, '@media print': { display: 'none' } }}
+          onClose={() => setSaveMsg(null)}
+          action={
+            saveMsg.tipo === 'success' && fromReunionCierre ? (
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                onClick={() => navigate(`/reunion-cierre/${id}`)}
+                sx={{ fontWeight: 'bold' }}
+              >
+                Regresar a Reunión de Cierre (Remitir a SRS)
+              </Button>
+            ) : undefined
+          }
+        >
           {saveMsg.texto}
         </Alert>
       )}

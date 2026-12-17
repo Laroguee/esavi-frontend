@@ -24,16 +24,16 @@ Mantener la estructura actual de criterios de `MatrizRiesgo.tsx` (`HER-03`) ajus
      - Alta criticidad (`gravedad`, `conglomerado`, `calidad_biologico`): `0 / 4 / 8 / 12` *(máx. 36)*.
      - Otros criterios (`senal`, `vacuna`, `error`, `impacto`, `grupos_especiales`): `0 / 2 / 5 / 8` *(máx. 40)*.
      - `grupos_riesgo` (3 opciones): `0 / 4 / 8` *(máx. 8)*.
-  3. **Umbrales `v2_pesos_ajustados` (Opción 1 — Bandas equilibradas sobre 0–100):**
+  3. **Umbrales `v2_pesos_ajustados` (Base 100 recalibrado — Bandas equilibradas sobre 0–100):**
      - `0–3`: Sin Riesgo (`RIESGO BAJO` / Local)
-     - `4–24`: Nivel I – Bajo (`RIESGO BAJO` / Local)
-     - `25–44`: Nivel II – Moderado (`RIESGO MODERADO` / Departamental)
-     - `45–64`: Nivel III – Alto (`RIESGO ALTO` / Regional — habilita SitRep)
-     - `65–100`: Nivel IV – Crítico (`RIESGO CRÍTICO` / Nacional — habilita SitRep)
+     - `4–25`: Nivel I – Bajo (`RIESGO BAJO` / Local)
+     - `26–50`: Nivel II – Moderado (`RIESGO MODERADO` / Departamental)
+     - `51–74`: Nivel III – Alto (`RIESGO ALTO` / Regional — habilita SitRep)
+     - `75–100`: Nivel IV – Crítico (`RIESGO CRÍTICO` / Nacional — habilita SitRep)
   4. **Retrocompatibilidad `v1`:** Al cargar una matriz existente sin `version_matriz` o con `version_matriz === 'v1'`, respetar valores históricos (`100 / 250 / 500`) y mostrar etiqueta indicando la versión de cálculo aplicada.
 
 ## 4. Criterios de Aceptación
-- [ ] Los pesos y umbrales de `v2_pesos_ajustados` residen en una configuración desacoplada y versionada.
-- [ ] Nuevas evaluaciones aplican `v2_pesos_ajustados`, eliminando el salto `15 -> 100` y distribuyendo adecuadamente los niveles Bajo, Moderado, Alto y Crítico.
-- [ ] Matrices históricas `v1` se renderizan sin pérdida de datos ni cambio silencioso de clasificación.
-- [ ] Auditoría: Se guarda `version_matriz` en `MATRIZ_RIESGO` y se registra en `historial_cambios` sin exponer PII/PHI en logs de sistema.
+- [x] Los pesos y umbrales de `v2_pesos_ajustados` residen en una configuración desacoplada y versionada.
+- [x] Nuevas evaluaciones aplican `v2_pesos_ajustados`, eliminando el salto `15 -> 100` y distribuyendo adecuadamente los niveles Bajo, Moderado, Alto y Crítico.
+- [x] Matrices históricas `v1` se renderizan sin pérdida de datos ni cambio silencioso de clasificación.
+- [x] Auditoría: Se guarda `version_matriz` en `MATRIZ_RIESGO` y se registra en `historial_cambios` sin exponer PII/PHI en logs de sistema.

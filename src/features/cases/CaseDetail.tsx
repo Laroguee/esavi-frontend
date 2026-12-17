@@ -22,6 +22,7 @@ import ModalEquipoRegulatorio from './ModalEquipoRegulatorio';
 import ModalActivarFase1B from '../srs/ModalActivarFase1B';
 import InformeFase1B from '../srs/InformeFase1B';
 import ModalCierreDirecto from '../srs/ModalCierreDirecto';
+import PostConafavStepper from '../srs/PostConafavStepper';
 import CancelIcon from '@mui/icons-material/Cancel';
 import { getWorkflowMeta, esTurnoDelUsuario } from '../../config/workflowConfig';
 import { getPermisosSRS } from '../../utils/srsPermissions';
@@ -367,6 +368,7 @@ export default function CaseDetail() {
   );
   const tieneReunionFase2 = casoActual.reuniones?.some(r => r.faseRelacionada === 'Fase 2');
   const tieneReunionFase3 = casoActual.reuniones?.some(r => r.faseRelacionada === 'Fase 3' || r.tema?.toLowerCase().includes('pre-fase 4'));
+  const canAgendarPreFase4 = !isObserver && !isComitée && (isJefe || isEsaviLocal || isAssignedToIII);
   const tieneReunionFase4 = casoActual.reuniones?.some(r => r.faseRelacionada === 'Fase 4' || r.tema?.toLowerCase().includes('campo'));
   const tieneReunionCierre = casoActual.reuniones?.some(r => r.faseRelacionada === 'Fase 6' || r.faseRelacionada === 'Fase 5');
   const totalEvidencias = (casoActual.archivosAdjuntos || []).length;
@@ -491,17 +493,17 @@ export default function CaseDetail() {
 
     if (estado === 'ASIGNADO_A_ERR' || estado === 'EN_INVESTIGACION' || estado === 'CORREGIDO_POR_ERR') {
       if (!casoActual.notasPreFase4) {
-        const esMiTurno = isJefe;
+        const esMiTurno = canAgendarPreFase4;
         return {
           esMiTurno,
           esFinalizado: false,
-          rolResponsable: 'Equipo Coordinador Institucional',
-          titulo: esMiTurno ? 'Tu Turno: Inducción y Lineamientos Pre-Fase 4' : 'En Espera: Lineamientos Pre-Fase 4 por Equipo Coordinador',
+          rolResponsable: 'Equipo Coordinador Institucional o Líder ERR (ESAVI Local)',
+          titulo: esMiTurno ? 'Tu Turno: Inducción y Lineamientos Pre-Fase 4' : 'En Espera: Lineamientos Pre-Fase 4',
           mensaje: esMiTurno
             ? (!tieneReunionFase3
-                ? 'El equipo ERR ha sido asignado. Primero debe programar la reunión Pre-Fase 4 en Agenda y luego redactar las notas y acuerdos para desbloquear los anexos de campo.'
-                : 'La reunión Pre-Fase 4 ya fue programada. Ahora redacte y guarde los lineamientos iniciales en "Notas y Acuerdos de Reunión (Pre-Fase 4)" para habilitar el llenado de anexos.')
-            : 'El equipo local está a la espera de que el Equipo Coordinador Institucional programe la reunión Pre-Fase 4 y registre los acuerdos iniciales.',
+                ? 'El equipo ERR ha sido asignado. El Equipo Coordinador Institucional o el Líder ERR debe agendar la reunión Pre-Fase 4 y registrar las notas y acuerdos para habilitar los anexos de campo.'
+                : 'La reunión Pre-Fase 4 ya está agendada. Registre los acuerdos en la caja "Notas y Acuerdos de Reunión (Pre-Fase 4)" dentro de la tarjeta de Fase 4 para desbloquear los anexos.')
+            : 'El equipo está a la espera de que el Equipo Coordinador Institucional o el Líder ERR agende la reunión Pre-Fase 4 y registre los acuerdos iniciales.',
           siguientePaso: !tieneReunionFase3
             ? 'Hacer clic en "Agendar Reunión Pre-Fase 4" y luego redactar las Notas Pre-Fase 4.'
             : 'Redactar y guardar las Notas Pre-Fase 4 en la tarjeta de Fase 4.',
@@ -834,15 +836,23 @@ export default function CaseDetail() {
 
     if (estado === 'DICTAMINADO' || estado === 'EN_TOMA_DECISIONES_SRS') {
       const esMiTurno = isSecretariado && !isSecretariadoApoyo;
+      const tituloTurno = !esMiTurno
+        ? 'En Espera: Toma de Decisiones por SRS (Fase 7)'
+        : isSecretariadoCoordinador
+          ? 'Tu Turno (Paso 7.2 — Coordinador SRS): Validar Medidas, Oficio UVS y Remitir a Fase 8 (o Cierre Directo)'
+          : 'Tu Turno (Paso 7.1 — Analista SRS): Preparar Borrador de Oficio y Medidas Requeridas';
+      const msgTurno = !esMiTurno
+        ? 'La SRS se encuentra emitiendo el oficio de decisiones post-CONAFAV.'
+        : isSecretariadoCoordinador
+          ? 'El CONAFAV emitió su dictamen. Valide o ajuste las medidas por referente, suba el oficio firmado por Jefatura UVS, registre acuerdos con referentes y remita a Fase 8 (o ejecute Cierre Directo si no proceden medidas).'
+          : 'El CONAFAV emitió su dictamen. Redacte el borrador de oficio, defina las medidas por referente y pulse Guardar Borrador para que el Coordinador Nacional SRS firme y remita (Paso 7.2).';
       return {
         esMiTurno,
         esFinalizado: false,
-        rolResponsable: 'Secretariado SRS (Fase 7)',
-        titulo: esMiTurno ? 'Tu Turno: Toma de Decisiones SRS y Oficio UVS (Fase 7)' : 'En Espera: Toma de Decisiones por SRS (Fase 7)',
-        mensaje: esMiTurno
-          ? 'El CONAFAV emitió su dictamen. Valide las medidas requeridas, imprima y suba el oficio firmado por Jefatura UVS, registre acuerdos con referentes y remita a Fase 8 (o ejecute Cierre Directo si no proceden medidas).'
-          : 'La SRS se encuentra emitiendo el oficio de decisiones post-CONAFAV.',
-        siguientePaso: 'Abrir "Toma de Decisiones SRS (Fase 7)" para gestionar el oficio y las acciones.',
+        rolResponsable: isSecretariadoCoordinador ? 'Coordinador Nacional SRS (Paso 7.2)' : 'Analista / Coordinador SRS (Fase 7)',
+        titulo: tituloTurno,
+        mensaje: msgTurno,
+        siguientePaso: 'Abrir "Gestionar Oficio F7" en la tarjeta inferior de Fases 7, 8 y 9.',
         accionTexto: esMiTurno ? 'Gestionar Fase 7 (Oficio SRS)' : undefined,
         accionFn: esMiTurno ? () => navigate(`/toma-decisiones/${id}`) : undefined,
       };
@@ -870,15 +880,23 @@ export default function CaseDetail() {
 
     if (estado === 'EN_VALIDACION_CIERRE') {
       const esMiTurno = isSecretariado && !isSecretariadoApoyo;
+      const tituloTurno = !esMiTurno
+        ? 'En Espera: Validación de Cierre por SRS'
+        : isSecretariadoCoordinador
+          ? 'Tu Turno (Paso 9.2 — Coordinador SRS): Otorgar VoBo y Cerrar Definitivamente (o Observar)'
+          : 'Tu Turno (Paso 9.1 — Analista SRS): Evaluar Informe de Cierre (Favorable / Observado)';
+      const msgTurno = !esMiTurno
+        ? 'La SRS está validando las acciones finales de cierre enviadas desde Fase 8.'
+        : isSecretariadoCoordinador
+          ? 'Revise el informe de seguimiento de Fase 8 y la evaluación del Analista; emita su VoBo final para cerrar definitivamente el caso o devolver las acciones observadas a Fase 8.'
+          : 'El referente completó las acciones finales de cierre en Fase 8. Revise los seguimientos, emita dictamen FAVORABLE u OBSERVADO y envíe a VoBo del Coordinador Nacional SRS.';
       return {
         esMiTurno,
         esFinalizado: false,
-        rolResponsable: 'Secretariado Analista / Coordinador SRS (Fase 9)',
-        titulo: esMiTurno ? 'Tu Turno: Validación de Cierre SRS (Fase 9)' : 'En Espera: Validación de Cierre por SRS',
-        mensaje: esMiTurno
-          ? 'El referente completó las acciones finales de cierre en Fase 8. Evalúe el informe de cierre (FAVORABLE / OBSERVADO) y emita VoBo de Coordinador Nacional.'
-          : 'La SRS está validando las acciones finales de cierre enviadas desde Fase 8.',
-        siguientePaso: 'Abrir "Validación de Cierre SRS (Fase 9)".',
+        rolResponsable: isSecretariadoCoordinador ? 'Coordinador Nacional SRS (Paso 9.2)' : 'Analista SRS (Paso 9.1)',
+        titulo: tituloTurno,
+        mensaje: msgTurno,
+        siguientePaso: 'Abrir "Validar Cierre (Fase 9)" en la tarjeta inferior de Fases 7, 8 y 9.',
         accionTexto: isSecretariado ? 'Validar Cierre (Fase 9)' : undefined,
         accionFn: isSecretariado ? () => navigate(`/validacion-cierre/${id}`) : undefined,
       };
@@ -1123,6 +1141,27 @@ export default function CaseDetail() {
         </Box>
       </Paper>
 
+      {/* ================= AVISO DE CARRIL PARALELO SRS (FASE 1B PENDIENTE) ================= */}
+      {isSecretariado && !isSecretariadoApoyo && !casoActual.fase1bActiva && !guiaTurno.esFinalizado && (
+        <Alert
+          severity="info"
+          sx={{ mb: 3 }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              variant="outlined"
+              onClick={() => setOpenActivarFase1B(true)}
+              sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}
+            >
+              Activar Fase 1B
+            </Button>
+          }
+        >
+          <strong>Acción Pendiente SRS (Carril Paralelo — Fase 1B):</strong> Este expediente aún no tiene activada la Fase 1B de Investigación Regulatoria ni Analista asignado. Actívela para iniciar Brighton, conglomerados e informe interno SRS.
+        </Alert>
+      )}
+
       {/* ================= 1. STEPPER DINÁMICO CON ETIQUETAS DE ROL ================= */}
       <Stepper activeStep={faseActual} alternativeLabel sx={{ mb: 5 }}>
         {fasesConfig.map((item) => (
@@ -1230,9 +1269,9 @@ export default function CaseDetail() {
                   title="Activación Manual Fase 1B (Investigación Regulatoria SRS)"
                   chipStatus={casoActual.fase1bActiva ? 'Completado' : 'Pendiente'}
                   btnText={
-                    casoActual.fase1bActiva
-                      ? (isSecretariado ? 'Abrir Informe 1B' : undefined)
-                      : 'Activar Fase 1B'
+                    isSecretariado
+                      ? (casoActual.fase1bActiva ? 'Abrir Informe 1B' : (!isSecretariadoApoyo ? 'Activar Fase 1B' : undefined))
+                      : undefined
                   }
                   onClick={() => {
                     if (casoActual.fase1bActiva) {
@@ -1241,11 +1280,11 @@ export default function CaseDetail() {
                       setOpenActivarFase1B(true);
                     }
                   }}
-                  disabled={!casoActual.fase1bActiva && !(isEsaviInstitucional || isSecretariadoCoordinador)}
+                  disabled={!isSecretariado || (!casoActual.fase1bActiva && isSecretariadoApoyo)}
                   tooltipText={
                     casoActual.fase1bActiva
                       ? 'Abrir módulo interno SRS de Fase 1B'
-                      : 'Solo ESAVI Institucional o Secretariado Coordinador SRS pueden activar la Fase 1B.'
+                      : 'Exclusivo del Secretariado SRS (Coordinador / Analista) para la investigación regulatoria paralela.'
                   }
                   color={casoActual.fase1bActiva ? 'primary' : 'secondary'}
                 />
@@ -1405,6 +1444,26 @@ export default function CaseDetail() {
               </Box>
 
               <Box sx={{ p: 2 }}>
+                <ActionRow
+                  title={
+                    casoActual.notasPreFase4
+                      ? 'Reunión de Inducción Pre-Fase 4 y Acuerdos'
+                      : tieneReunionFase3
+                        ? 'Reunión Pre-Fase 4 (Agendada — Falta registrar Notas)'
+                        : 'Reunión de Inducción Pre-Fase 4 (Obligatoria para habilitar Anexos)'
+                  }
+                  chipStatus={casoActual.notasPreFase4 ? 'Completado' : 'Pendiente'}
+                  btnText={!tieneReunionFase3 ? 'Agendar Reunión Pre-Fase 4' : 'Reagendar / Nueva Sesión'}
+                  variant={tieneReunionFase3 ? 'outlined' : 'contained'}
+                  color="primary"
+                  onClick={() => abrirModalAgenda('Fase 3', 'Reunión de Inducción Pre-Fase 4')}
+                  disabled={!canAgendarPreFase4 || !['ASIGNADO_A_ERR', 'EN_INVESTIGACION', 'DEVUELTO_A_ERR', 'DEVUELTO_A_INSTITUCIONAL'].includes(casoActual.estadoFlujo)}
+                  tooltipText={
+                    !canAgendarPreFase4
+                      ? 'Solo Equipo Coordinador Institucional o Líder ERR (ESAVI Local) pueden agendar la reunión Pre-Fase 4.'
+                      : 'Programe la reunión de inducción Pre-Fase 4 y luego registre los acuerdos abajo para habilitar los Anexos III, V, VI y VII.'
+                  }
+                />
 
                 {(casoActual.notasPreFase4 || ['ASIGNADO_A_ERR', 'EN_INVESTIGACION', 'DEVUELTO_A_ERR', 'DEVUELTO_A_INSTITUCIONAL'].includes(casoActual.estadoFlujo)) && (
                   <Box sx={{ mb: 3, p: 2, bgcolor: '#f9f9f9', borderRadius: 1, border: '1px solid #e0e0e0' }}>
@@ -1429,8 +1488,8 @@ export default function CaseDetail() {
                         />
                         {!tieneReunionFase3 && (
                           <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                            <Typography variant="caption" color="error">Debe programar la reunión Pre-Fase 4 (Fase 3) en la pestaña "Agenda" antes de redactar los acuerdos.</Typography>
-                            {(!isObserver && !isComitée) && (
+                            <Typography variant="caption" color="error">Debe programar la reunión Pre-Fase 4 (Fase 3) en el botón superior o pestaña "Agenda" antes de redactar los acuerdos.</Typography>
+                            {canAgendarPreFase4 && (
                               <Button size="small" variant="outlined" color="primary" onClick={() => abrirModalAgenda('Fase 3', 'Reunión de Inducción Pre-Fase 4')}>
                                 Agendar Reunión Pre-Fase 4
                               </Button>
@@ -1438,7 +1497,7 @@ export default function CaseDetail() {
                           </Box>
                         )}
                         {tieneReunionFase3 && !f2Completado && <Typography variant="caption" color="error">Debe llenar la Matriz de Riesgo antes de redactar los acuerdos.</Typography>}
-                        {(!isObserver && !isComitée) && tieneReunionFase3 && (
+                        {canAgendarPreFase4 && tieneReunionFase3 && (
                           <Button
                             variant="contained"
                             size="small"
@@ -1880,6 +1939,9 @@ export default function CaseDetail() {
                   )}
               </Box>
               <Box sx={{ p: 2 }}>
+                {['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS', 'EN_SEGUIMIENTO_ACCIONES', 'CIERRE_OBSERVADO', 'EN_VALIDACION_CIERRE', 'CERRADO_DICTAMINADO', 'CERRADO_DIRECTO', 'CERRADO'].includes(casoActual.estadoFlujo) && (
+                  <PostConafavStepper estadoFlujo={casoActual.estadoFlujo} compact />
+                )}
                 <ActionRow
                   title="Fase 7: Toma de Decisiones SRS (Oficio UVS, Acciones y Acuerdos)"
                   chipStatus={
@@ -2057,7 +2119,7 @@ export default function CaseDetail() {
             <Alert
               severity="info"
               action={
-                isSecretariadoCoordinador ? (
+                isSecretariado && !isSecretariadoApoyo ? (
                   <Button color="inherit" size="small" variant="outlined" onClick={() => setOpenActivarFase1B(true)} sx={{ fontWeight: 'bold' }}>
                     Activar Fase 1B Ahora
                   </Button>
@@ -2227,7 +2289,7 @@ export default function CaseDetail() {
       {/* ================= MODAL DE DICTAMEN DE CAUSALIDAD (Solo-Lectura) ================= */}
       <Dialog open={openDictamenModal} onClose={() => setOpenDictamenModal(false)} maxWidth="md" fullWidth>
         <DialogTitle sx={{ bgcolor: 'secondary.main', color: 'white', mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
-          <GavelIcon /> Acta de Causalidad Final (Comitéé Externo)
+          <GavelIcon /> Acta de Causalidad Final (CONAFAV)
         </DialogTitle>
         <DialogContent>
           {casoActual?.dictamenData ? (
@@ -2235,14 +2297,14 @@ export default function CaseDetail() {
               <Grid size={{ xs: 12 }}>
                 <Typography variant="subtitle2" color="text.secondary">Clasificación Final de Causalidad (OMS)</Typography>
                 <Typography variant="body1" sx={{ fontWeight: 'bold' }}>
-                  {casoActual.dictamenData.clasificacionFinal}
+                  {casoActual.dictamenData.clasificacionDescripcion || casoActual.dictamenData.clasificacionFinal}
                 </Typography>
               </Grid>
               <Grid size={{ xs: 12 }}>
                 <Typography variant="subtitle2" color="text.secondary">Justificación Clínica y Epidemiológica</Typography>
                 <Paper variant="outlined" sx={{ p: 2, bgcolor: '#f9f9f9', mt: 1 }}>
                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-                    {casoActual.dictamenData.justificacionCausalidad}
+                    {casoActual.dictamenData.justificacionCausalidad || 'Sin justificación registrada.'}
                   </Typography>
                 </Paper>
               </Grid>
@@ -2250,7 +2312,7 @@ export default function CaseDetail() {
                 <Typography variant="subtitle2" color="text.secondary">Recomendaciones y Acciones a tomar</Typography>
                 <Paper variant="outlined" sx={{ p: 2, bgcolor: '#f9f9f9', mt: 1 }}>
                   <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>
-                    {casoActual.dictamenData.recomendaciones}
+                    {casoActual.dictamenData.recomendaciones || 'Sin recomendaciones adicionales registradas.'}
                   </Typography>
                 </Paper>
               </Grid>

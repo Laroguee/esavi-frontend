@@ -11,6 +11,7 @@ import {
 import { db } from '../config/firebase';
 import { actualizarCaso, registrarLog } from './firebaseService';
 import { encolarCorreoNormativo } from './mailNotificationService';
+import { limpiarUndefinedProfundo } from '../utils/firestoreSanitizer';
 import type { InformeSRS1B } from '../types/fase1b';
 import type {
   AccionRequerida,
@@ -176,7 +177,7 @@ export async function guardarOficioYAccionesF7(
     };
 
     if (import.meta.env.VITE_USE_API === 'true') {
-      await setDoc(doc(db, COL_OFICIOS, idCaso), oficioFinal, { merge: true });
+      await setDoc(doc(db, COL_OFICIOS, idCaso), limpiarUndefinedProfundo(oficioFinal), { merge: true });
 
       const existentesSnap = await getDocs(query(collection(db, COL_ACCIONES), where('idCaso', '==', idCaso)));
       const actualesIds = new Set(acciones.map((a) => a.idAccion));
@@ -189,7 +190,7 @@ export async function guardarOficioYAccionesF7(
       for (const acc of acciones) {
         await setDoc(
           doc(db, COL_ACCIONES, acc.idAccion),
-          { ...acc, idCaso, fechaActualizacion: ahora },
+          limpiarUndefinedProfundo({ ...acc, idCaso, fechaActualizacion: ahora }),
           { merge: true }
         );
       }
@@ -278,7 +279,7 @@ export async function agregarSeguimientoAccion(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     if (import.meta.env.VITE_USE_API === 'true') {
-      await setDoc(doc(db, COL_SEGUIMIENTOS, seg.idSeguimiento), seg, { merge: true });
+      await setDoc(doc(db, COL_SEGUIMIENTOS, seg.idSeguimiento), limpiarUndefinedProfundo(seg), { merge: true });
     }
     return { success: true };
   } catch (error: any) {
@@ -326,7 +327,7 @@ export async function enviarCierreFase8(params: {
   if (import.meta.env.VITE_USE_API === 'true') {
     for (const acc of actualizadas) {
       if (asignadasIds.has(acc.idAccion)) {
-        await setDoc(doc(db, COL_ACCIONES, acc.idAccion), acc, { merge: true });
+        await setDoc(doc(db, COL_ACCIONES, acc.idAccion), limpiarUndefinedProfundo(acc), { merge: true });
       }
     }
 
@@ -373,7 +374,7 @@ export async function resolverCierreFase9(params: {
       for (const acc of acciones) {
         await setDoc(
           doc(db, COL_ACCIONES, acc.idAccion),
-          { ...acc, estado: 'VALIDADA_SRS', fechaActualizacion: ahora },
+          limpiarUndefinedProfundo({ ...acc, estado: 'VALIDADA_SRS', fechaActualizacion: ahora }),
           { merge: true }
         );
       }
@@ -400,12 +401,12 @@ export async function resolverCierreFase9(params: {
       if (obsIdsSet.has(acc.idAccion)) {
         await setDoc(
           doc(db, COL_ACCIONES, acc.idAccion),
-          {
+          limpiarUndefinedProfundo({
             ...acc,
             estado: 'OBSERVADA_SRS',
             observacionCierreSRS: requerimientosAdicionales,
             fechaActualizacion: ahora,
-          },
+          }),
           { merge: true }
         );
       }

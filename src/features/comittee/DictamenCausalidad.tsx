@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
-import { Box, Paper, Typography, Grid, TextField, Button, MenuItem, Divider, Chip, CircularProgress } from '@mui/material';
+import { Alert, Box, Paper, Typography, Grid, TextField, Button, MenuItem, Divider, Chip, CircularProgress } from '@mui/material';
 import GavelIcon from '@mui/icons-material/Gavel';
 import FileDownloadIcon from '@mui/icons-material/FileDownload';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
@@ -8,8 +8,24 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useCasesStore } from '../../store/useCasesStore';
 import { crearNotificacion } from '../../services/firebaseService';
 
+export const CLASIFICACIONES_OMS = [
+  { codigo: 'A1', descripcion: 'A1. Reacción relacionada con el producto de la vacuna' },
+  { codigo: 'A2', descripcion: 'A2. Reacción relacionada con un defecto de calidad de la vacuna' },
+  { codigo: 'A3', descripcion: 'A3. Reacción relacionada con un error de inmunización' },
+  { codigo: 'A4', descripcion: 'A4. Reacción relacionada con ansiedad por la inmunización' },
+  { codigo: 'B1', descripcion: 'B1. Relación temporal congruente pero sin evidencia de causalidad' },
+  { codigo: 'C', descripcion: 'C. Causalidad Inconsistente (Condición coincidente)' },
+  { codigo: 'D', descripcion: 'D. Inclasificable (Falta información)' },
+] as const;
+
+export function resolverDescripcionOMS(codigo?: string): string {
+  const found = CLASIFICACIONES_OMS.find((c) => c.codigo === codigo);
+  return found ? found.descripcion : String(codigo || '');
+}
+
 interface FormDataCausalidad {
   clasificacionFinal: string;
+  clasificacionDescripcion?: string;
   justificacionCausalidad: string;
   recomendaciones: string;
   firmado: boolean;
@@ -21,7 +37,7 @@ export default function DictamenCausalidad() {
   const { casos, avanzarCaso } = useCasesStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const { control, handleSubmit } = useForm<FormDataCausalidad>({
+  const { control, handleSubmit, formState: { errors } } = useForm<FormDataCausalidad>({
     defaultValues: {
       clasificacionFinal: '',
       justificacionCausalidad: '',
@@ -31,6 +47,12 @@ export default function DictamenCausalidad() {
   });
 
   const onSubmit = async (data: FormDataCausalidad) => {
+    const clasificacionDescripcion = resolverDescripcionOMS(data.clasificacionFinal);
+    const payloadFinal: FormDataCausalidad = {
+      ...data,
+      clasificacionDescripcion,
+    };
+
     setIsSubmitting(true);
     try {
       if (id) {
@@ -38,9 +60,9 @@ export default function DictamenCausalidad() {
           id,
           'DICTAMINADO',
           'Fase 6: Dictaminado por CONAFAV',
-          'Dictamen de causalidad emitido por el Comité Nacional de Farmacovigilancia de Vacunas (CONAFAV).',
+          `Dictamen CONAFAV emitido (${clasificacionDescripcion}).`,
           undefined,
-          data
+          payloadFinal
         );
         if (import.meta.env.VITE_USE_API === 'true') {
           await crearNotificacion({
@@ -169,32 +191,73 @@ export default function DictamenCausalidad() {
         <Divider sx={{ mb: 4 }} />
 
         <Grid container spacing={4}>
+          {(errors.clasificacionFinal || errors.justificacionCausalidad) && (
+            <Grid size={{ xs: 12 }}>
+              <Alert severity="error">
+                Complete la clasificación OMS y la justificación clínica y epidemiológica antes de emitir el dictamen.
+              </Alert>
+            </Grid>
+          )}
           <Grid size={{ xs: 12 }}>
-            <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 'bold' }}>Clasificación Final de Causalidad (OMS)</Typography>
-            <Controller name="clasificacionFinal" control={control} render={({ field }) => (
-              <TextField {...field} select fullWidth variant="filled" sx={{ bgcolor: '#e8eaf6' }}>
-                <MenuItem value="A1">A1. Reacción relacionada con el producto de la vacuna</MenuItem>
-                <MenuItem value="A2">A2. Reacción relacionada con un defecto de calidad de la vacuna</MenuItem>
-                <MenuItem value="A3">A3. Reacción relacionada con un error de inmunización</MenuItem>
-                <MenuItem value="A4">A4. Reacción relacionada con ansiedad por la inmunización</MenuItem>
-                <MenuItem value="B1">B1. Relación temporal congruente pero sin evidencia de causalidad</MenuItem>
-                <MenuItem value="C">C. Causalidad Inconsistente (Condición coincidente)</MenuItem>
-                <MenuItem value="D">D. Inclasificable (Falta información)</MenuItem>
-              </TextField>
-            )}/>
+            <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 'bold' }}>Clasificación Final de Causalidad (OMS) *</Typography>
+            <Controller
+              name="clasificacionFinal"
+              control={control}
+              rules={{ required: 'Debe seleccionar una clasificación de causalidad OMS.' }}
+              render={({ field, fieldState }) => (
+                <TextField
+                  {...field}
+                  select
+                  fullWidth
+                  variant="filled"
+                  sx={{ bgcolor: '#e8eaf6' }}
+                  error={!!fieldState.error}
+                  helperText={fieldState.error?.message || 'Seleccione la categoría oficial OMS según evaluación del Comité.'}
+                >
+                  {CLASIFICACIONES_OMS.map((item) => (
+                    <MenuItem key={item.codigo} value={item.codigo}>
+                      {item.descripcion}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            />
           </Grid>
 
           <Grid size={{ xs: 12 }}>
-            <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 'bold' }}>Justificación Clínica y Epidemiológica del Dictamen</Typography>
-            <Controller name="justificacionCausalidad" control={control} render={({ field }) => (
-              <TextField {...field} fullWidth multiline rows={5} placeholder="Redacte aquí la conclusión final del comité..." />
-            )}/>
+            <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 'bold' }}>Justificación Clínica y Epidemiológica del Dictamen *</Typography>
+            <Controller
+              name="justificacionCausalidad"
+              control={control}
+              rules={{
+                required: 'La justificación clínica y epidemiológica es obligatoria.',
+                minLength: { value: 20, message: 'Redacte una justificación detallada (mínimo 20 caracteres).' },
+              }}
+              render={({ field, fieldState }) => (
+                <TextField
+                  {...field}
+                  fullWidth
+                  multiline
+                  rows={5}
+                  placeholder="Redacte aquí el sustento clínico, epidemiológico y de laboratorio de la conclusión del comité..."
+                  error={!!fieldState.error}
+                  helperText={fieldState.error?.message || 'Requerido: explique por qué el comité concluyó esta clasificación.'}
+                />
+              )}
+            />
           </Grid>
 
           <Grid size={{ xs: 12 }}>
             <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 'bold' }}>Recomendaciones y Acciones a tomar</Typography>
             <Controller name="recomendaciones" control={control} render={({ field }) => (
-              <TextField {...field} fullWidth multiline rows={3} placeholder="Ej: Capacitar al personal en cadena de frío..." />
+              <TextField
+                {...field}
+                fullWidth
+                multiline
+                rows={3}
+                placeholder="Ej: Capacitar al personal en cadena de frío, seguimiento clínico al paciente..."
+                helperText="Opcional: estas recomendaciones servirán de insumo para la Toma de Decisiones SRS (Fase 7)."
+              />
             )}/>
           </Grid>
         </Grid>

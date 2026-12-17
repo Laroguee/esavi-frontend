@@ -1,122 +1,174 @@
 flowchart TD
     %% ==========================================
-    %% FASE 1: NOTIFICACIÓN
+    %% FASE 1A: NOTIFICACION Y APERTURA
     %% ==========================================
-    subgraph Fase1 ["Fase 1: Notificación"]
+    subgraph Fase1A ["Fase 1A: Notificacion y Apertura"]
         direction TB
-        F1_ESAVI(["ESAVI Institucional / Clínica"]):::greenNode
-        F1_ANEXO["Notificación / Anexo I"]:::dashedBox
-        
-        F1_ESAVI -->|Persona notificadora original| F1_ANEXO
+        F1A_ROL(["Notificador Local / ESAVI Institucional"]):::greenNode
+        F1A_NOTI["Notificacion Inicial: Anexo I, Evento Normalizado, Lote y NCA"]:::dashedBox
+        F1A_ANEXO2["Anexo II (HER-01 PDF) con Mascaramiento PII"]:::dashedBox
+        F1A_CLUSTER["Deteccion Automatica / Manual de Conglomerados (Lote/Producto/Institucion)"]:::dashedBox
+
+        F1A_ROL --> F1A_NOTI
+        F1A_NOTI --> F1A_ANEXO2
+        F1A_NOTI -.-> F1A_CLUSTER
     end
 
     %% ==========================================
-    %% FASE 2: EVALUACIÓN Y TRIAJE
+    %% CARRIL PARALELO - FASE 1B: INFORME INTERNO SRS
     %% ==========================================
-    subgraph Fase2 ["Fase 2: Evaluación y Triaje"]
+    subgraph Fase1B ["Carril Paralelo - Fase 1B: Informe Confidencial SRS (Exclusivo Secretariado)"]
         direction TB
-        F2_EQUIPO(["Equipo Coordinador<br/>(DEIS, Inmuno y Epidemio - PSVI / DDE)"]):::blueNode
-        F2_MATRIZ["Matriz de Riesgo"]:::dashedBox
-        
-        F2_EQUIPO -->|Objetivos y Criterios Nivel de Riesgo| F2_MATRIZ
+        F1B_ACT(["Secretariado SRS: Coordinador o Analista"]):::yellowNode
+        F1B_NCA["Activacion Manual Fase 1B (Lookup Google Sheets NCA o Manual)"]:::dashedBox
+        F1B_SEC15["Analista SRS: Secciones 1-5 (Brighton, Conglomerados, Evidencia+GRADE, Regulatoria, Seguimiento)"]:::dashedBox
+        F1B_VOBO15{"VoBo Coordinador Nacional SRS"}:::decision
+
+        F1B_ACT --> F1B_NCA
+        F1B_NCA --> F1B_SEC15
+        F1B_SEC15 -->|"Enviar a VoBo (Notifica en sistema y correo)"| F1B_VOBO15
+        F1B_VOBO15 -->|"Observado"| F1B_SEC15
     end
 
     %% ==========================================
-    %% FASE 3: ASIGNACIÓN LER
+    %% FASE 2: EVALUACION DE RIESGO Y SITREP
     %% ==========================================
-    subgraph Fase3 ["Fase 3: Asignación LER"]
+    subgraph Fase2 ["Fase 2: Evaluacion y Triaje"]
         direction TB
-        F3_EQUIPO(["Equipo Coordinador"]):::blueNode
-        F3_ASIGNAR["Asignar LER"]:::dashedBox
-        F3_DDE(["Retroalimentación DDE"]):::yellowNode
-        F3_INTERNO["Coordinador, Analista, Apoyo Usuario"]:::dashedBox
-        F3_SOPORTE(["Actores de Soporte"]):::grayDashedNode
+        F2_EQUIPO(["Equipo Coordinador Institucional (ESAVI / Epidemio / Inmuno)"]):::blueNode
+        F2_REU["Oficializar y Agendar Reunion de Triaje + Notas"]:::dashedBox
+        F2_MATRIZ["Matriz de Riesgo v2 Base 100 (0-3 / 4-25 / 26-50 / 51-74 / 75-100)"]:::dashedBox
+        F2_SITREP["Reporte de Situacion SitRep (Riesgo Alto o Critico >= 51 pts)"]:::yellowNode
 
-        F3_EQUIPO -->|Asignar al equipo principal| F3_ASIGNAR
-        F3_EQUIPO -.->|Asignar usuarios adicionales| F3_SOPORTE
-        F3_ASIGNAR -->|¿Se requiere la DDE?| F3_DDE
-        F3_DDE -->|Conformado equipo interno| F3_INTERNO
+        F2_EQUIPO --> F2_REU
+        F2_REU --> F2_MATRIZ
+        F2_MATRIZ -->|"Si puntaje >= 51 pts"| F2_SITREP
     end
 
     %% ==========================================
-    %% FASE 5: CONTROL DE CALIDAD (Contenedor Mayor)
+    %% FASE 3: ASIGNACION ERR Y GOBERNANZA
     %% ==========================================
-    subgraph Fase5 ["Fase 5: Control de Calidad"]
+    subgraph Fase3 ["Fase 3: Asignacion ERR y Equipo Nacional"]
         direction TB
+        F3_EQUIPO(["Equipo Coordinador Institucional"]):::blueNode
+        F3_ASIGNAR["Asignar ERR Local (ESAVI_LOCAL, INMUNO_LOCAL, EPIDEMIO_LOCAL) + Apoyos (VER / LLENAR)"]:::dashedBox
+        F3_NAC(["Si Critico >= 75 pts: Equipo Coordinador Nacional (SRS, DI, DE, Ref. No Permanente - Catalogo)"]):::yellowNode
 
-        %% --------------------------------------
-        %% FASE 4: INVESTIGACIÓN DE CAMPO
-        %% --------------------------------------
-        subgraph Fase4 ["Fase 4: Investigación de Campo"]
-            direction TB
-            F4_CUALQUIERA(["Cualquiera del equipo de investigación"]):::whitePill
-            F4_NOTAS["Notas de reunión Fase 4"]:::dashedBox
-            F4_CUALQUIERA -.->|Planificar encuentros| F4_NOTAS
-
-            F4_ESAVI(["ESAVI Local"]):::greenNode
-            F4_INMUNO(["Inmuno Local"]):::greenNode
-            F4_PAPELES["Papeles / Requisitorio"]:::dashedBox
-            F4_EPIDEMIO(["Epidemio Local"]):::greenNode
-            F4_LECTURA["Solo ver la información del caso sin poder editar"]:::whiteBox
-
-            F4_ANEXOS["Anexos de campo"]:::dashedBox
-
-            F4_ESAVI -->|Llena Anexo II| F4_ANEXOS
-            F4_ESAVI -->|Llena Anexo VI| F4_ANEXOS
-            F4_INMUNO -->|Llena Anexo IV| F4_ANEXOS
-            F4_PAPELES --> F4_ANEXOS
-            F4_EPIDEMIO -->|Llena Anexo III| F4_ANEXOS
-            F4_LECTURA -.-> F4_ANEXOS
-        end
-
-        F5_JEFATURA(["Jefatura Institucional"]):::blueNode
-        F5_D1{"¿Aprobada CC1?"}:::decision
-        F5_ADA(["Acuerdo de la ADA"]):::yellowNode
-        F5_D2{"¿Aprobada CC2?"}:::decision
-        F5_COMITE["Agendar Comité"]:::dashedBox
-
-        F4_ANEXOS --> F5_JEFATURA
-        F5_JEFATURA -->|Auditoría Fase C1| F5_D1
-        F5_D1 -->|Aprobado| F5_ADA
-        F5_ADA -->|Auditoría Fase C2| F5_D2
-        F5_D2 -->|Aprobado| F5_COMITE
+        F3_EQUIPO --> F3_ASIGNAR
+        F3_EQUIPO -.->|"Respuesta Acumulativa"| F3_NAC
     end
 
     %% ==========================================
-    %% FASE 6: COMITÉ EXTERNO
+    %% FASE 4: INVESTIGACION DE CAMPO (ERR)
     %% ==========================================
-    subgraph Fase6 ["Fase 6: Comité Externo"]
+    subgraph Fase4 ["Fase 4: Investigacion de Campo (ERR Local)"]
         direction TB
-        F6_EXTERNO(["Comité Externo de Vacunación"]):::redNode
-        F6_DICTAMEN["Dictamen Final de Causalidad"]:::dashedBox
+        F4_PRE["Compuerta Pre-Fase 4: Reunion y Notas (Agenda Institucional o Lider ERR)"]:::dashedBox
+        F4_A3["Paso Obligatorio: Anexo III Logistica (7 items — ESAVI_LOCAL)"]:::greenNode
+        F4_A7["Anexo VII: Clinico (6 lugares + ant. madre — ESAVI_LOCAL)"]:::greenNode
+        F4_A5["Anexo V: Puesto Vacunacion (C/NC/NA/NE + 14 campos trazabilidad — INMUNO_LOCAL)"]:::greenNode
+        F4_A6["Anexo VI: Domicilio (21 preguntas A-E + Consentimiento — EPIDEMIO_LOCAL)"]:::greenNode
+        F4_EVID["Gestor de Evidencias Anexo I (Clinica, PNI, Epidemio, General)"]:::dashedBox
+        F4_PASO15(["Paso 15: Consolidacion ERR (Lider ERR / ESAVI_LOCAL)"]):::greenNode
 
-        F6_EXTERNO -->|Emitir resolución| F6_DICTAMEN
+        F4_PRE --> F4_A3
+        F4_A3 --> F4_A7
+        F4_A3 --> F4_A5
+        F4_A3 --> F4_A6
+        F4_A3 --> F4_EVID
+        F4_A7 --> F4_PASO15
+        F4_A5 --> F4_PASO15
+        F4_A6 --> F4_PASO15
+        F4_EVID --> F4_PASO15
     end
 
     %% ==========================================
-    %% CONEXIONES INTER-FASES
+    %% FASE 5: CONTROL DE CALIDAD, CIERRE Y ELEGIBILIDAD
     %% ==========================================
-    F1_ANEXO --> F2_EQUIPO
+    subgraph Fase5 ["Fase 5: Control de Calidad y Elegibilidad"]
+        direction TB
+        F51_AUD(["Fase 5.1 Equipo Coordinador Institucional: Auditoria 3 Componentes (V, VI, VII)"]):::blueNode
+        F51_OK{"Aprobados los 3 anexos"}:::decision
+        F51_P1["Paso 1: Reunion de Cierre 7 Puntos + Linea de Tiempo (HH:mm) + Minuta"]:::dashedBox
+        F51_P2["Paso 2: Informe Tecnico Anexo VIII (con Borrador IA)"]:::dashedBox
+        F51_P3["Paso 3: Remitir Expediente a SRS"]:::dashedBox
+        F5_GATE{"Compuerta Elegibilidad (Fase 1B Secc. 6): Analista + VoBo Coordinador"}:::decision
+        F52_SRS(["Fase 5.2 Secretariado Coordinador SRS: Auditoria Regulatoria + Evidencias + Agenda"]):::yellowNode
+        F52_OK{"Aprobado para CONAFAV"}:::decision
+
+        F51_AUD --> F51_OK
+        F51_OK -->|Aprobado| F51_P1
+        F51_P1 --> F51_P2
+        F51_P2 --> F51_P3
+        F51_P3 --> F5_GATE
+        F5_GATE -->|"Elegible + VoBo"| F52_SRS
+        F52_SRS --> F52_OK
+    end
+
+    %% ==========================================
+    %% FASE 6: COMITE NACIONAL CONAFAV
+    %% ==========================================
+    subgraph Fase6 ["Fase 6: Evaluacion CONAFAV"]
+        direction TB
+        F6_COMITE(["CONAFAV (COMITE_EXTERNO)"]):::redNode
+        F6_DICT["Dictamen Final OMS (Clasificacion Completa + Justificacion Obligatoria)"]:::dashedBox
+
+        F6_COMITE --> F6_DICT
+    end
+
+    %% ==========================================
+    %% FASES 7, 8 Y 9: RUTA POST-CONAFAV (5 MICRO-PASOS)
+    %% ==========================================
+    subgraph Fases789 ["Fases 7, 8 y 9: Ruta Post-CONAFAV"]
+        direction TB
+        F71(["Paso 7.1 Analista SRS: Borrador Oficio, Anexo IA y Medidas (Secc. 7-8 1B)"]):::yellowNode
+        F72(["Paso 7.2 Coordinador Nacional SRS: Firma UVS, Checklist 3 Requisitos y Acuerdos"]):::yellowNode
+        F8(["Paso 8 Referente ESAVI Institucional: Seguimientos por Accion y Cierre Fase 8"]):::blueNode
+        F91(["Paso 9.1 Analista SRS: Evaluacion de Informe de Cierre (Secc. 9 1B)"]):::yellowNode
+        F92{"Paso 9.2 VoBo Coordinador Nacional SRS"}:::decision
+
+        F71 --> F72
+        F72 -->|"Remite Oficio a Referentes"| F8
+        F8 -->|"Envia cierre (notifica por correo)"| F91
+        F91 -->|"Enviar a VoBo"| F92
+        F92 -->|"Observado (Retorno selectivo)"| F8
+    end
+
+    %% ==========================================
+    %% CIERRES FINALES
+    %% ==========================================
+    CD(["Cierre Directo Documentado (Motivo obligatorio en F5.2 / F6 / F7)"]):::grayDashedNode
+    FIN(["Caso Cerrado Definitivamente"]):::redNode
+
+    %% ==========================================
+    %% CONEXIONES ENTRE FASES
+    %% ==========================================
+    F1A_NOTI --> F2_EQUIPO
+    F1A_NOTI -.->|"Activacion paralela exclusiva SRS"| F1B_ACT
+    F1B_SEC15 -.->|"Publica Definicion Brighton a todo el equipo"| F4_PRE
+    F1B_VOBO15 -.->|"Habilita Seccion 6"| F5_GATE
+
     F2_MATRIZ --> F3_EQUIPO
+    F3_ASIGNAR --> F4_PRE
+    F4_PASO15 --> F51_AUD
 
-    %% Conexiones desde Fase 3 hacia Fase 4
-    F3_ASIGNAR --> F4_ESAVI
-    F3_ASIGNAR --> F4_INMUNO
-    F3_INTERNO -.->|Edita y visualiza directamente| F4_PAPELES
-    F3_ASIGNAR --> F4_EPIDEMIO
+    %% Devoluciones de Calidad / Elegibilidad
+    F51_OK -->|"Observado (Devuelto a ERR)"| F4_A3
+    F5_GATE -->|"Observado (Devuelto a Institucional)"| F51_AUD
+    F52_OK -->|"Observado (Devuelto a Institucional)"| F51_AUD
 
-    F3_SOPORTE -.->|Permiso DEIS| F4_LECTURA
-    F3_SOPORTE -.->|Permiso LER/ADD| F4_LECTURA
+    %% Hacia CONAFAV y Post-CONAFAV
+    F52_OK -->|"Aprobado"| F6_COMITE
+    F6_DICT --> F71
 
-    %% Retroalimentaciones por Observaciones
-    F5_D1 -->|Observaciones| F4_ESAVI
-    F5_D2 -->|Observaciones| F4_ESAVI
-
-    %% Cierre hacia Comité Externo
-    F5_COMITE --> F6_EXTERNO
+    %% Caminos de Cierre Directo y Cierre Definitivo
+    F52_OK -.->|"Sin medidas externas"| CD
+    F6_DICT -.->|"Sin medidas externas"| CD
+    F72 -.->|"Sin medidas externas"| CD
+    F92 -->|"Favorable + VoBo"| FIN
 
     %% ==========================================
-    %% DEFINICIÓN DE ESTILOS
+    %% DEFINICION DE ESTILOS
     %% ==========================================
     classDef greenNode fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#000;
     classDef blueNode fill:#bbdefb,stroke:#1976d2,stroke-width:2px,color:#000;
@@ -124,14 +176,13 @@ flowchart TD
     classDef redNode fill:#ffcdd2,stroke:#d32f2f,stroke-width:2px,color:#000;
     classDef dashedBox fill:#ffffff,stroke:#9e9e9e,stroke-width:1.5px,stroke-dasharray: 4 4,color:#000;
     classDef grayDashedNode fill:#eceff1,stroke:#78909c,stroke-width:1.5px,stroke-dasharray: 4 4,color:#000;
-    classDef whitePill fill:#ffffff,stroke:#9e9e9e,stroke-width:1.5px,color:#000;
-    classDef whiteBox fill:#ffffff,stroke:#37474f,stroke-width:1.5px,color:#000;
     classDef decision fill:#ffffff,stroke:#546e7a,stroke-width:2px,color:#000;
 
-    style Fase1 fill:#fdf4fb,stroke:#ce93d8,stroke-width:2px;
+    style Fase1A fill:#fdf4fb,stroke:#ce93d8,stroke-width:2px;
+    style Fase1B fill:#eef6ee,stroke:#66bb6a,stroke-width:2px;
     style Fase2 fill:#e0f7fa,stroke:#4dd0e1,stroke-width:2px;
     style Fase3 fill:#fff8e1,stroke:#ffb74d,stroke-width:2px;
-    style Fase5 fill:#e1f5fe,stroke:#4fc3f7,stroke-width:2px;
     style Fase4 fill:#e8f5e9,stroke:#81c784,stroke-width:2px;
+    style Fase5 fill:#e1f5fe,stroke:#4fc3f7,stroke-width:2px;
     style Fase6 fill:#ede7f6,stroke:#b39ddb,stroke-width:2px;
-
+    style Fases789 fill:#fff3e0,stroke:#ffa726,stroke-width:2px;

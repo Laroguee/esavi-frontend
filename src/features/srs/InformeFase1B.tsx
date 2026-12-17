@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Alert, Box, Chip, CircularProgress, Paper, Typography } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
+import { Alert, Box, Button, Chip, CircularProgress, Paper, Typography } from '@mui/material';
 import LockIcon from '@mui/icons-material/Lock';
+import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
 import {
   emitirVoBoSeccionFase1B,
   guardarSeccionFase1B,
@@ -17,6 +19,7 @@ import {
 } from '../../types/fase1b';
 import { getPermisosSRS } from '../../utils/srsPermissions';
 import SeccionWrapper from './SeccionWrapper';
+import ModalActivarFase1B from './ModalActivarFase1B';
 import SeccionConglomerados1B, { SeccionBrighton } from './SeccionBrightonYConglomerados';
 import SeccionInvestigacionRegulatoria, { SeccionEvidenciaCientifica } from './SeccionEvidenciaYRegulatoria';
 import SeccionElegibilidad, { SeccionSeguimientoProceso } from './SeccionSeguimientoYElegibilidad';
@@ -66,6 +69,7 @@ const ESTADOS_CIERRE_HABILITADOS = new Set([
 ]);
 
 export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
+  const navigate = useNavigate();
   const { currentRole, userSubRoleSRS, userEmail } = useAuthStore();
   const { sincronizarResumenFase1BStore, avanzarCaso, devolverCaso } = useCasesStore();
 
@@ -73,6 +77,7 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
   const [loading, setLoading] = useState(true);
   const [savingSection, setSavingSection] = useState<SeccionFase1BKey | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; msg: string } | null>(null);
+  const [openReasignarModal, setOpenReasignarModal] = useState(false);
 
   const srsPerms = getPermisosSRS({
     role: currentRole,
@@ -121,6 +126,25 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
     };
   }, [casoActual.id, casoActual.numeroNotificacionFacedra, casoActual.equipoRegulatorio, casoActual.fase1bActivadaPor]);
 
+  // Sincronizar si el sub-equipo regulatorio cambió desde ModalEquipoRegulatorio o Reasignar
+  useEffect(() => {
+    const newAnalista = casoActual.equipoRegulatorio?.analista?.toLowerCase();
+    const newCoord = casoActual.equipoRegulatorio?.coordinador?.toLowerCase();
+    setInforme((prev) => {
+      if (!prev) return prev;
+      const nextAnalista = newAnalista ?? prev.analistaAsignado;
+      const nextCoord = newCoord ?? prev.coordinadorNacional;
+      if (nextAnalista === prev.analistaAsignado && nextCoord === prev.coordinadorNacional) {
+        return prev;
+      }
+      return {
+        ...prev,
+        analistaAsignado: nextAnalista,
+        coordinadorNacional: nextCoord,
+      };
+    });
+  }, [casoActual.equipoRegulatorio?.analista, casoActual.equipoRegulatorio?.coordinador]);
+
   if (!srsPerms.isSecretariado) {
     return (
       <Alert severity="error">
@@ -138,8 +162,13 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
     );
   }
 
-  const canEdit = !srsPerms.isApoyo && (srsPerms.isAnalista || srsPerms.isCoordinador);
+  const analistaAsignadoLower = (informe.analistaAsignado || casoActual.equipoRegulatorio?.analista || '').toLowerCase();
+  const coordAsignadoLower = (informe.coordinadorNacional || casoActual.equipoRegulatorio?.coordinador || '').toLowerCase();
+  const canEdit =
+    !srsPerms.isApoyo &&
+    (srsPerms.isAnalista || (srsPerms.isCoordinador && (!analistaAsignadoLower || analistaAsignadoLower === coordAsignadoLower)));
   const canVoBo = !srsPerms.isApoyo && srsPerms.isCoordinador;
+  const canCoordinadorOverride = !srsPerms.isApoyo && srsPerms.isCoordinador && !canEdit;
   const vobosPendientes = contarVoBosPendientes(informe);
 
   const updateSectionData = <K extends SeccionFase1BKey>(
@@ -257,6 +286,11 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
   const conafavDesbloqueado = ESTADOS_CONAFAV_HABILITADOS.has(casoActual.estadoFlujo);
   const cierreDesbloqueado = ESTADOS_CIERRE_HABILITADOS.has(casoActual.estadoFlujo);
 
+  const enEtapaParalela = ['NUEVO', 'NORMAL', 'NOTIFICADO', 'PENDIENTE_OFICIALIZAR', 'EN_EVALUACION', 'EN_ASIGNACION', 'ASIGNADO_A_ERR', 'EN_INVESTIGACION', 'DEVUELTO_A_ERR', 'CORREGIDO_POR_ERR', 'CONSOLIDADO_ERR', 'EN_REVISION_INSTITUCIONAL', 'EN_REUNION_CIERRE_F5'].includes(casoActual.estadoFlujo);
+  const enEtapaElegibilidad = casoActual.estadoFlujo === 'PENDIENTE_ELEGIBILIDAD_SRS';
+  const enEtapaConafav = ['EN_EVALUACION_COMITE', 'DICTAMINADO', 'EN_TOMA_DECISIONES_SRS'].includes(casoActual.estadoFlujo);
+  const enEtapaCierre = casoActual.estadoFlujo === 'EN_VALIDACION_CIERRE';
+
   return (
     <Box>
       <Paper variant="outlined" sx={{ p: 2.5, mb: 3, bgcolor: '#eef6ee', borderLeft: '5px solid #2e7d32' }}>
@@ -267,17 +301,39 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
               Informe Interno Fase 1B — Investigación Regulatoria SRS
             </Typography>
           </Box>
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
             <Chip label={`Analista: ${informe.analistaAsignado || 'Sin asignar'}`} size="small" color="primary" variant="outlined" />
             <Chip label={`Coordinador: ${informe.coordinadorNacional || 'Sin asignar'}`} size="small" color="secondary" variant="outlined" />
             {vobosPendientes > 0 && (
               <Chip label={`${vobosPendientes} VoBo(s) pendiente(s)`} size="small" color="warning" />
+            )}
+            {!srsPerms.isApoyo && (
+              <Button
+                size="small"
+                variant="outlined"
+                color="success"
+                startIcon={<ManageAccountsIcon />}
+                onClick={() => setOpenReasignarModal(true)}
+              >
+                Cambiar Analista / Coordinador
+              </Button>
             )}
           </Box>
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           Uso confidencial exclusivo del Secretariado SRS. Únicamente la Definición de Caso Brighton se comparte hacia el resto del equipo.
         </Typography>
+        <Box sx={{ mt: 1.5, pt: 1.5, borderTop: '1px dashed #a5d6a7' }}>
+          <Typography variant="caption" sx={{ fontWeight: 'bold', display: 'block', mb: 0.75, color: '#1b5e20' }}>
+            Guía de Llenado Progresivo por Etapa del Expediente:
+          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+            <Chip size="small" label="Secc. 1–5: Fases 1A–4 (en paralelo)" color={enEtapaParalela ? 'primary' : 'default'} variant={enEtapaParalela ? 'filled' : 'outlined'} />
+            <Chip size="small" label="Secc. 6: Al concluir Fase 5.1 (Elegibilidad)" color={enEtapaElegibilidad ? 'primary' : 'default'} variant={enEtapaElegibilidad ? 'filled' : 'outlined'} />
+            <Chip size="small" label="Secc. 7–8: Post-CONAFAV (Fases 6–7)" color={enEtapaConafav ? 'primary' : 'default'} variant={enEtapaConafav ? 'filled' : 'outlined'} />
+            <Chip size="small" label="Secc. 9: En Fase 9 (Validación de Cierre)" color={enEtapaCierre ? 'primary' : 'default'} variant={enEtapaCierre ? 'filled' : 'outlined'} />
+          </Box>
+        </Box>
       </Paper>
 
       {feedback && (
@@ -290,6 +346,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={1}
         titulo="Definición de Caso Brighton Collaboration"
         subtitulo="HER-20241111.14 — Visible para Referente Institucional, Equipo Coordinador y ERR"
+        momentoFlujo="Fases 1A–4 (Progresivo)"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaParalela}
         estadoSeccion={informe.secciones.brighton.estadoSeccion}
         voboEstado={informe.secciones.brighton.voboEstado}
         voboObservacion={informe.secciones.brighton.voboObservacion}
@@ -297,6 +356,8 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.brighton.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'brighton'}
         defaultExpanded
         onSave={(dest) => handleSaveSection('brighton', dest)}
@@ -312,6 +373,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={2}
         titulo="Análisis de Conglomerados en Base Nacional"
         subtitulo="Trazabilidad LOTE/PRODUCTO/INSTITUCIÓN(ES)"
+        momentoFlujo="Fases 1A–4 (Progresivo)"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaParalela}
         estadoSeccion={informe.secciones.conglomerados.estadoSeccion}
         voboEstado={informe.secciones.conglomerados.voboEstado}
         voboObservacion={informe.secciones.conglomerados.voboObservacion}
@@ -319,6 +383,8 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.conglomerados.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'conglomerados'}
         onSave={(dest) => handleSaveSection('conglomerados', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('conglomerados', dec, obs)}
@@ -334,6 +400,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={3}
         titulo="Investigación de Evidencia Científica y Análisis GRADE"
         subtitulo="Fuentes científicas ilimitadas + evaluación GRADE"
+        momentoFlujo="Fases 1A–4 (Progresivo)"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaParalela}
         estadoSeccion={informe.secciones.evidencia_cientifica.estadoSeccion}
         voboEstado={informe.secciones.evidencia_cientifica.voboEstado}
         voboObservacion={informe.secciones.evidencia_cientifica.voboObservacion}
@@ -341,6 +410,8 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.evidencia_cientifica.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'evidencia_cientifica'}
         onSave={(dest) => handleSaveSection('evidencia_cientifica', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('evidencia_cientifica', dec, obs)}
@@ -355,6 +426,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={4}
         titulo="Investigación Regulatoria y Alertas"
         subtitulo="Agencias reguladoras internacionales y alertas de seguridad/calidad"
+        momentoFlujo="Fases 1A–4 (Progresivo)"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaParalela}
         estadoSeccion={informe.secciones.investigacion_regulatoria.estadoSeccion}
         voboEstado={informe.secciones.investigacion_regulatoria.voboEstado}
         voboObservacion={informe.secciones.investigacion_regulatoria.voboObservacion}
@@ -362,6 +436,8 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.investigacion_regulatoria.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'investigacion_regulatoria'}
         onSave={(dest) => handleSaveSection('investigacion_regulatoria', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('investigacion_regulatoria', dec, obs)}
@@ -376,6 +452,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={5}
         titulo="Seguimiento al Proceso de Investigación"
         subtitulo="Bitácora ilimitada de minutas y acciones interinstitucionales"
+        momentoFlujo="Fases 1A–4 (Progresivo)"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaParalela}
         estadoSeccion={informe.secciones.seguimiento_proceso.estadoSeccion}
         voboEstado={informe.secciones.seguimiento_proceso.voboEstado}
         voboObservacion={informe.secciones.seguimiento_proceso.voboObservacion}
@@ -383,6 +462,8 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.seguimiento_proceso.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'seguimiento_proceso'}
         onSave={(dest) => handleSaveSection('seguimiento_proceso', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('seguimiento_proceso', dec, obs)}
@@ -397,6 +478,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={6}
         titulo="Evaluación de Elegibilidad del Caso"
         subtitulo="Habilitada al concluir Fase 5.1; su VoBo habilita Fase 5.2"
+        momentoFlujo="Al concluir Fase 5.1"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaElegibilidad}
         estadoSeccion={informe.secciones.elegibilidad.estadoSeccion}
         voboEstado={informe.secciones.elegibilidad.voboEstado}
         voboObservacion={informe.secciones.elegibilidad.voboObservacion}
@@ -404,6 +488,8 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.elegibilidad.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'elegibilidad'}
         lockedMessage={
           !elegibilidadDesbloqueada
@@ -423,6 +509,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={7}
         titulo="Resumen de Sesión CONAFAV"
         subtitulo="Resultados, recomendaciones y presentación ante el Comité"
+        momentoFlujo="Post-CONAFAV (Fases 6–7)"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaConafav}
         estadoSeccion={informe.secciones.resumen_conafav.estadoSeccion}
         voboEstado={informe.secciones.resumen_conafav.voboEstado}
         voboObservacion={informe.secciones.resumen_conafav.voboObservacion}
@@ -430,6 +519,8 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.resumen_conafav.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'resumen_conafav'}
         lockedMessage={
           !conafavDesbloqueado
@@ -451,6 +542,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={8}
         titulo="Toma de Decisiones de la SRS"
         subtitulo="Medidas individualizadas por referente, Anexo IA y borrador de oficio"
+        momentoFlujo="Post-CONAFAV (Fases 6–7)"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaConafav}
         estadoSeccion={informe.secciones.toma_decisiones_srs.estadoSeccion}
         voboEstado={informe.secciones.toma_decisiones_srs.voboEstado}
         voboObservacion={informe.secciones.toma_decisiones_srs.voboObservacion}
@@ -458,6 +552,8 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.toma_decisiones_srs.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'toma_decisiones_srs'}
         lockedMessage={
           !conafavDesbloqueado
@@ -467,6 +563,25 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         onSave={(dest) => handleSaveSection('toma_decisiones_srs', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('toma_decisiones_srs', dec, obs)}
       >
+        {conafavDesbloqueado && (
+          <Alert
+            severity="info"
+            sx={{ mb: 2 }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                onClick={() => navigate(`/toma-decisiones/${casoActual.id}`)}
+                sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}
+              >
+                Ir a Pantalla Operativa Fase 7 (Oficio UVS)
+              </Button>
+            }
+          >
+            Las medidas y borradores guardados aquí precargan la pantalla de <strong>Fase 7</strong>, donde el Coordinador Nacional SRS adjunta la firma UVS y remite el oficio a Referentes (Paso 7.2).
+          </Alert>
+        )}
         <SeccionTomaDecisionesSRS
           idCaso={casoActual.id}
           data={informe.secciones.toma_decisiones_srs.datos}
@@ -481,6 +596,9 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         numero={9}
         titulo="Evaluación del Informe de Cierre del Caso"
         subtitulo="Validación SRS del cierre cargado por referentes en Fase 8"
+        momentoFlujo="En Fase 9 (Validación Cierre)"
+        responsablesLabel="Elabora: Analista SRS · VoBo: Coordinador"
+        esRelevanteAhora={enEtapaCierre}
         estadoSeccion={informe.secciones.evaluacion_cierre.estadoSeccion}
         voboEstado={informe.secciones.evaluacion_cierre.voboEstado}
         voboObservacion={informe.secciones.evaluacion_cierre.voboObservacion}
@@ -488,20 +606,54 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         actualizadoPor={informe.secciones.evaluacion_cierre.actualizadoPor}
         canEdit={canEdit}
         canVoBo={canVoBo}
+        canCoordinadorOverride={canCoordinadorOverride}
+        analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'evaluacion_cierre'}
         lockedMessage={
           !cierreDesbloqueado
-            ? 'Disponible en Fase 9 cuando el referente haya enviado el informe de cierre desde Fase 8.'
+            ? ['DICTAMINADO', 'EN_TOMA_DECISIONES_SRS'].includes(casoActual.estadoFlujo)
+              ? 'Bloqueada: el caso está en Fase 7. El Coordinador Nacional SRS debe remitir el Oficio UVS a Referentes (Fase 8) antes de evaluar el cierre.'
+              : ['EN_SEGUIMIENTO_ACCIONES', 'CIERRE_OBSERVADO'].includes(casoActual.estadoFlujo)
+                ? 'Bloqueada: el caso está en Fase 8 en manos del Referente ESAVI Institucional. Se habilitará automáticamente cuando el referente envíe el cierre de acciones.'
+                : 'Disponible en Fase 9 cuando el referente haya enviado el informe de cierre desde Fase 8.'
             : undefined
         }
         onSave={(dest) => handleSaveSection('evaluacion_cierre', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('evaluacion_cierre', dec, obs)}
       >
+        {cierreDesbloqueado && (
+          <Alert
+            severity="info"
+            sx={{ mb: 2 }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                onClick={() => navigate(`/validacion-cierre/${casoActual.id}`)}
+                sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}
+              >
+                Ir a Pantalla Operativa Fase 9 (Validación y VoBo)
+              </Button>
+            }
+          >
+            La evaluación y el VoBo final realizados en la pantalla operativa de <strong>Fase 9</strong> se sincronizan automáticamente con esta sección.
+          </Alert>
+        )}
         <SeccionEvaluacionCierre
           data={informe.secciones.evaluacion_cierre.datos}
           onChange={(next) => updateSectionData('evaluacion_cierre', next)}
         />
       </SeccionWrapper>
+      <ModalActivarFase1B
+        open={openReasignarModal}
+        onClose={() => setOpenReasignarModal(false)}
+        casoActual={casoActual}
+        modo="REASIGNAR"
+        onActivated={() => {
+          setFeedback({ type: 'success', msg: 'Roles de Analista y Coordinador SRS actualizados para la Fase 1B.' });
+        }}
+      />
     </Box>
   );
 }

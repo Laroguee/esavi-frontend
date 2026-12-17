@@ -23,6 +23,7 @@ interface ModalActivarFase1BProps {
   open: boolean;
   onClose: () => void;
   casoActual: CasoESAVI;
+  modo?: 'ACTIVAR' | 'REASIGNAR';
   onActivated?: () => void;
 }
 
@@ -30,10 +31,12 @@ export default function ModalActivarFase1B({
   open,
   onClose,
   casoActual,
+  modo = 'ACTIVAR',
   onActivated,
 }: ModalActivarFase1BProps) {
   const { currentRole, userEmail } = useAuthStore();
   const activarFase1BStore = useCasesStore((state) => state.activarFase1BStore);
+  const reasignarEquipoFase1BStore = useCasesStore((state) => state.reasignarEquipoFase1BStore);
 
   const [usuariosSRS, setUsuariosSRS] = useState<MockUser[]>([]);
   const [lookupResult, setLookupResult] = useState<NcaLookupResult | null>(null);
@@ -54,8 +57,10 @@ export default function ModalActivarFase1B({
     setErrorMsg(null);
     setLoadingLookup(true);
 
-    Promise.all([listarUsuarios(), consultarAnalistaPorNCA(ncaCodigo)]).then(
-      ([resUsers, resNca]) => {
+    Promise.all([
+      listarUsuarios(),
+      modo === 'REASIGNAR' ? Promise.resolve(null) : consultarAnalistaPorNCA(ncaCodigo),
+    ]).then(([resUsers, resNca]) => {
         if (!active) return;
 
         let srsList: MockUser[] = [];
@@ -72,21 +77,21 @@ export default function ModalActivarFase1B({
 
         setLookupResult(resNca);
 
-        if (resNca.found && resNca.analistaEmail) {
+        if (modo !== 'REASIGNAR' && resNca?.found && resNca.analistaEmail) {
           setAnalistaEmail(resNca.analistaEmail);
         } else {
           const defaultAnalista =
-            casoActual.equipoRegulatorio?.analista ||
-            srsList.find((u) => u.subRoleSRS === 'ANALISTA')?.email ||
+            casoActual.equipoRegulatorio?.analista?.toLowerCase() ||
+            srsList.find((u) => u.subRoleSRS === 'ANALISTA')?.email?.toLowerCase() ||
             '';
           setAnalistaEmail(defaultAnalista);
         }
 
         const defaultCoord =
-          casoActual.equipoRegulatorio?.coordinador ||
-          srsList.find((u) => u.subRoleSRS === 'COORDINADOR')?.email ||
-          (currentRole === 'SECRETARIADO' ? userEmail || '' : '') ||
-          srsList[0]?.email ||
+          casoActual.equipoRegulatorio?.coordinador?.toLowerCase() ||
+          srsList.find((u) => u.subRoleSRS === 'COORDINADOR')?.email?.toLowerCase() ||
+          (currentRole === 'SECRETARIADO' ? (userEmail || '').toLowerCase() : '') ||
+          srsList[0]?.email?.toLowerCase() ||
           '';
         setCoordinadorEmail(defaultCoord);
         setLoadingLookup(false);
@@ -96,7 +101,7 @@ export default function ModalActivarFase1B({
     return () => {
       active = false;
     };
-  }, [open, ncaCodigo, casoActual.equipoRegulatorio, currentRole, userEmail]);
+  }, [open, ncaCodigo, casoActual.equipoRegulatorio, currentRole, userEmail, modo]);
 
   const handleConfirm = async () => {
     if (!analistaEmail.trim()) {
@@ -110,22 +115,29 @@ export default function ModalActivarFase1B({
 
     setSubmitting(true);
     setErrorMsg(null);
-    const origen =
-      lookupResult?.found && lookupResult.analistaEmail === analistaEmail.trim().toLowerCase()
-        ? 'GOOGLE_SHEETS_NCA'
-        : 'MANUAL';
 
-    const res = await activarFase1BStore({
-      idCaso: casoActual.id,
-      nca: ncaCodigo,
-      analistaEmail: analistaEmail.trim().toLowerCase(),
-      origenAsignacion: origen,
-      coordinadorEmail: coordinadorEmail.trim().toLowerCase(),
-    });
+    const res =
+      modo === 'REASIGNAR'
+        ? await reasignarEquipoFase1BStore({
+            idCaso: casoActual.id,
+            analistaEmail: analistaEmail.trim().toLowerCase(),
+            coordinadorEmail: coordinadorEmail.trim().toLowerCase(),
+            apoyoEmail: casoActual.equipoRegulatorio?.apoyo || '',
+          })
+        : await activarFase1BStore({
+            idCaso: casoActual.id,
+            nca: ncaCodigo,
+            analistaEmail: analistaEmail.trim().toLowerCase(),
+            origenAsignacion:
+              lookupResult?.found && lookupResult.analistaEmail === analistaEmail.trim().toLowerCase()
+                ? 'GOOGLE_SHEETS_NCA'
+                : 'MANUAL',
+            coordinadorEmail: coordinadorEmail.trim().toLowerCase(),
+          });
     setSubmitting(false);
 
     if (!res.success) {
-      setErrorMsg(res.error || 'No se pudo activar la Fase 1B.');
+      setErrorMsg(res.error || 'No se pudo guardar la asignación de Fase 1B.');
       return;
     }
 
@@ -133,11 +145,24 @@ export default function ModalActivarFase1B({
     onClose();
   };
 
+  const analistaSel = usuariosSRS.find((u) => u.email.toLowerCase() === analistaEmail.toLowerCase());
+  const coordSel = usuariosSRS.find((u) => u.email.toLowerCase() === coordinadorEmail.toLowerCase());
+  const hayInversionRoles =
+    analistaSel?.subRoleSRS === 'COORDINADOR' || coordSel?.subRoleSRS === 'ANALISTA';
+
+  const usuariosOrdenadosCoord = [...usuariosSRS].sort((a, b) => {
+    const score = (u: MockUser) =>
+      u.subRoleSRS === 'COORDINADOR' ? 0 : u.subRoleSRS === 'ANALISTA' ? 1 : 2;
+    return score(a) - score(b);
+  });
+
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, bgcolor: 'primary.main', color: 'white' }}>
         <AssignmentIndIcon />
-        Activar Fase 1B: Investigación Regulatoria SRS
+        {modo === 'REASIGNAR'
+          ? 'Cambiar Analista / Coordinador (Fase 1B)'
+          : 'Activar Fase 1B: Investigación Regulatoria SRS'}
       </DialogTitle>
       <DialogContent dividers>
         <Box sx={{ mb: 2, display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
@@ -154,7 +179,11 @@ export default function ModalActivarFase1B({
           </Box>
         ) : (
           <>
-            {lookupResult?.found ? (
+            {modo === 'REASIGNAR' ? (
+              <Alert severity="info" sx={{ mb: 2 }}>
+                Cambie el <strong>Analista Médico SRS</strong> o el <strong>Coordinador Nacional SRS</strong> asignados a este caso. Los avances ya guardados en Fase 1B se conservarán intactos.
+              </Alert>
+            ) : lookupResult?.found ? (
               <Alert severity="success" sx={{ mb: 2 }}>
                 <strong>Coincidencia en Bitácora Google Sheets SRS:</strong> Analista sugerido{' '}
                 <strong>{lookupResult.analistaNombre || lookupResult.analistaEmail}</strong> (
@@ -163,6 +192,12 @@ export default function ModalActivarFase1B({
             ) : (
               <Alert severity="info" sx={{ mb: 2 }}>
                 {lookupResult?.mensaje || 'Seleccione manualmente al Analista SRS asignado al seguimiento.'}
+              </Alert>
+            )}
+
+            {hayInversionRoles && (
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                <strong>Posible inversión de subroles:</strong> Está asignando un perfil <em>COORDINADOR</em> como Analista o un perfil <em>ANALISTA</em> como Coordinador. Verifique antes de guardar.
               </Alert>
             )}
 
@@ -207,7 +242,7 @@ export default function ModalActivarFase1B({
                 onChange={(e) => setCoordinadorEmail(e.target.value)}
                 helperText="Recibirá las solicitudes de VoBo por sección y habilitará el pase en Fase 5.2."
               >
-                {usuariosSRS.map((u) => (
+                {usuariosOrdenadosCoord.map((u) => (
                   <MenuItem key={u.email} value={u.email.toLowerCase()}>
                     {u.name} ({u.email}){u.subRoleSRS ? ` — ${u.subRoleSRS}` : ''}
                   </MenuItem>
@@ -227,7 +262,11 @@ export default function ModalActivarFase1B({
           onClick={handleConfirm}
           disabled={loadingLookup || submitting || !analistaEmail || !coordinadorEmail}
         >
-          {submitting ? <CircularProgress size={22} /> : 'Confirmar Activación 1B y Notificar'}
+          {submitting
+            ? <CircularProgress size={22} />
+            : modo === 'REASIGNAR'
+              ? 'Guardar Cambio de Roles'
+              : 'Confirmar Activación 1B y Notificar'}
         </Button>
       </DialogActions>
     </Dialog>
