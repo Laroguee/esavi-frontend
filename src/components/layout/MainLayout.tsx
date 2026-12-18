@@ -6,7 +6,7 @@ import {
   Snackbar, Alert, Dialog, DialogTitle, DialogContent, DialogActions, LinearProgress
 } from '@mui/material';
 import { Outlet, useNavigate } from 'react-router-dom';
-import HealthAndSafetyIcon from '@mui/icons-material/HealthAndSafety';
+import logoSRS from '../../assets/logo_srs.png';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import SearchIcon from '@mui/icons-material/Search';
@@ -146,7 +146,31 @@ export default function MainLayout() {
           >
             <MenuIcon />
           </IconButton>
-          <HealthAndSafetyIcon sx={{ mr: 2, fontSize: 32, display: { xs: 'none', sm: 'block' } }} />
+          <Box
+            component="img"
+            src={logoSRS}
+            alt="Superintendencia de Regulación Sanitaria - Gobierno de El Salvador"
+            onClick={() => navigate(currentRole === 'COMITE_EXTERNO' ? '/bandeja-comite' : '/')}
+            sx={{
+              height: { xs: 34, sm: 44 },
+              width: 'auto',
+              objectFit: 'contain',
+              filter: 'brightness(0) invert(1)',
+              cursor: 'pointer',
+              mr: { xs: 1.25, sm: 2 },
+              flexShrink: 0,
+            }}
+          />
+          <Divider
+            orientation="vertical"
+            flexItem
+            sx={{
+              borderColor: 'rgba(255, 255, 255, 0.3)',
+              my: 1.5,
+              mr: 2,
+              display: { xs: 'none', sm: 'block' },
+            }}
+          />
           <Box sx={{ flexGrow: 1 }}>
             <Typography variant="h6" noWrap component="div" sx={{ lineHeight: 1.2 }}>
               Sistema de Notificación ESAVI
