@@ -38,6 +38,8 @@ interface SeccionWrapperProps {
   saving: boolean;
   defaultExpanded?: boolean;
   lockedMessage?: string;
+  topBanner?: React.ReactNode;
+  onConfirmarSinHallazgos?: () => Promise<void> | void;
   onSave: (estadoDestino: EstadoSeccion1B) => void;
   onVoBo: (decision: 'APROBADO_VOBO' | 'OBSERVADO', observacion: string) => void;
   children: React.ReactNode;
@@ -62,6 +64,8 @@ export default function SeccionWrapper({
   saving,
   defaultExpanded = false,
   lockedMessage,
+  topBanner,
+  onConfirmarSinHallazgos,
   onSave,
   onVoBo,
   children,
@@ -76,6 +80,7 @@ export default function SeccionWrapper({
     !enEsperaDeVoBo &&
     !aprobadaYBloqueada &&
     (canEdit || (Boolean(canCoordinadorOverride) && edicionCoordinadorActiva));
+  const isReadOnlyLocked = Boolean(lockedMessage) || !puedeEditarAhora;
 
   const handleTriggerSave = (dest: EstadoSeccion1B) => {
     setReabiertaParaActualizar(false);
@@ -194,9 +199,23 @@ export default function SeccionWrapper({
           </Alert>
         )}
 
-        <fieldset disabled={Boolean(lockedMessage) || !puedeEditarAhora} style={{ border: 'none', padding: 0, margin: 0 }}>
-          {children}
+        {topBanner}
+
+        <fieldset disabled={isReadOnlyLocked} style={{ border: 'none', padding: 0, margin: 0 }}>
+          <Box
+            aria-disabled={isReadOnlyLocked || undefined}
+            sx={isReadOnlyLocked ? { pointerEvents: 'none', opacity: 0.72, userSelect: 'none' } : undefined}
+          >
+            {children}
+          </Box>
         </fieldset>
+
+        {!lockedMessage && !canEdit && !canVoBo && !canCoordinadorOverride && (
+          <Alert severity="info" sx={{ mt: 2 }}>
+            Esta sección se encuentra en modo <strong>solo lectura</strong> para su sub-rol. Analista SRS asignado:{' '}
+            <strong>{analistaEmail || 'sin asignar'}</strong>.
+          </Alert>
+        )}
 
         {!lockedMessage && (canEdit || canVoBo || canCoordinadorOverride) && (
           <>
@@ -228,6 +247,17 @@ export default function SeccionWrapper({
                         }}
                       >
                         Cancelar edición directa
+                      </Button>
+                    )}
+                    {estadoSeccion === 'SIN_INICIAR' && onConfirmarSinHallazgos && (
+                      <Button
+                        variant="outlined"
+                        color="success"
+                        size="small"
+                        disabled={saving}
+                        onClick={onConfirmarSinHallazgos}
+                      >
+                        Confirmar sin hallazgos / No aplica
                       </Button>
                     )}
                     <Button

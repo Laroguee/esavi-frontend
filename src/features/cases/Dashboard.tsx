@@ -1,32 +1,41 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Checkbox, Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Chip, Grid, TextField, MenuItem, InputAdornment, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, IconButton, Tooltip } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Chip, Grid, TextField, MenuItem, InputAdornment, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, IconButton, Tooltip, Tabs, Tab, ToggleButton, ToggleButtonGroup, Stack, Divider } from '@mui/material';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import BubbleChartIcon from '@mui/icons-material/BubbleChart';
 import SearchIcon from '@mui/icons-material/Search';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import DeleteIcon from '@mui/icons-material/Delete';
+import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedIn';
+import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
+import ArchiveIcon from '@mui/icons-material/Archive';
+import ViewAgendaIcon from '@mui/icons-material/ViewAgenda';
+import TableRowsIcon from '@mui/icons-material/TableRows';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 dayjs.extend(customParseFormat);
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useCasesStore, type CasoESAVI } from '../../store/useCasesStore';
-import { getWorkflowMeta, esTurnoDelUsuario } from '../../config/workflowConfig';
+import { getWorkflowMeta } from '../../config/workflowConfig';
 import { detectarAlertasConglomerados, type AlertaConglomeradoSugerida, type Conglomerado } from '../../utils/clusterDetector';
 import { calcularSLAsPOE } from '../../utils/slaCalculator';
+import { evaluarParticipacionUsuario } from '../../utils/taskEngine';
 import ModalConglomerado from './ModalConglomerado';
 
 // Se eliminan los mocks. Ahora todo viene del Store (casosGlobales)
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { currentRole, userSubRoleSRS, userInstitucionMacro } = useAuthStore();
+  const { currentRole, userSubRoleSRS, userInstitucionMacro, userEmail } = useAuthStore();
   const { eliminarCasoStore, quitarCasoDeConglomeradoStore, eliminarConglomeradoStore } = useCasesStore();
 
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false);
   const [caseToDelete, setCaseToDelete] = useState<string | null>(null);
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
   const [filtroCluster, setFiltroCluster] = useState('Todos');
+  const [tabParticipacion, setTabParticipacion] = useState<0 | 1 | 2>(0);
+  const [vistaModo, setVistaModo] = useState<'TAREAS' | 'TABLA'>('TAREAS');
   const [clusterModalOpen, setClusterModalOpen] = useState(false);
   const [clusterModalModo, setClusterModalModo] = useState<'INSTITUCIONAL' | 'SECRETARIADO'>('INSTITUCIONAL');
   const [clusterModalCasos, setClusterModalCasos] = useState<CasoESAVI[]>([]);
@@ -66,6 +75,12 @@ export default function Dashboard() {
   const isEsaviInstitucional = currentRole === 'ESAVI_INSTITUCIONAL';
   const canMultiSelectCluster = isSecretariado && !isSecretariadoApoyo;
   const canGestionarClusters = isEsaviInstitucional || canMultiSelectCluster;
+
+  useEffect(() => {
+    if (isSecretariadoApoyo || ['OBSERVADOR_EPIDEMIO', 'OBSERVADOR_INMUNO'].includes(currentRole || '')) {
+      setTabParticipacion(2);
+    }
+  }, [currentRole, isSecretariadoApoyo]);
 
   const ejecutarConfirmacionCluster = async () => {
     if (!confirmClusterAction) return;
@@ -193,18 +208,51 @@ export default function Dashboard() {
     );
   };
 
-  const casosFiltrados = casosActivos.filter((caso) => {
-    const matchesSearch = 
-      caso.id.toLowerCase().includes(searchTerm.toLowerCase()) || 
-      caso.paciente.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const meta = getWorkflowMeta(caso.estadoFlujo);
-    const matchesEstado = filtroEstado === 'Todos' || meta.filtroGrupo === filtroEstado;
-    const matchesRiesgo = filtroRiesgo === 'Todos' || caso.riesgo === filtroRiesgo;
-    const matchesCluster = filtroCluster === 'Todos' || (caso.clusterIds || []).includes(filtroCluster);
+  const casosFiltrados = useMemo(
+    () =>
+      casosActivos.filter((caso) => {
+        const matchesSearch =
+          caso.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          caso.paciente.toLowerCase().includes(searchTerm.toLowerCase());
 
-    return matchesSearch && matchesEstado && matchesRiesgo && matchesCluster;
-  });
+        const meta = getWorkflowMeta(caso.estadoFlujo);
+        const matchesEstado = filtroEstado === 'Todos' || meta.filtroGrupo === filtroEstado;
+        const matchesRiesgo = filtroRiesgo === 'Todos' || caso.riesgo === filtroRiesgo;
+        const matchesCluster = filtroCluster === 'Todos' || (caso.clusterIds || []).includes(filtroCluster);
+
+        return matchesSearch && matchesEstado && matchesRiesgo && matchesCluster;
+      }),
+    [casosActivos, searchTerm, filtroEstado, filtroRiesgo, filtroCluster]
+  );
+
+  const evaluacionesPorCaso = useMemo(
+    () =>
+      casosFiltrados.map((caso) => ({
+        caso,
+        evalTask: evaluarParticipacionUsuario(caso, {
+          role: currentRole,
+          subRoleSRS: userSubRoleSRS,
+          userEmail,
+        }),
+      })),
+    [casosFiltrados, currentRole, userSubRoleSRS, userEmail]
+  );
+
+  const casosMiAccion = useMemo(
+    () => evaluacionesPorCaso.filter((x) => x.evalTask.participacion === 'MI_ACCION'),
+    [evaluacionesPorCaso]
+  );
+  const casosEnEspera = useMemo(
+    () => evaluacionesPorCaso.filter((x) => x.evalTask.participacion === 'EN_ESPERA'),
+    [evaluacionesPorCaso]
+  );
+  const casosInformativos = useMemo(
+    () => evaluacionesPorCaso.filter((x) => x.evalTask.participacion === 'INFORMATIVO'),
+    [evaluacionesPorCaso]
+  );
+
+  const listaTabActiva =
+    tabParticipacion === 0 ? casosMiAccion : tabParticipacion === 1 ? casosEnEspera : casosInformativos;
 
   const getEstadoChipProps = (estadoFlujo: string) => {
     const meta = getWorkflowMeta(estadoFlujo);
@@ -403,167 +451,405 @@ export default function Dashboard() {
         )}
       </Paper>
 
-      {canMultiSelectCluster && selectedCaseIds.length > 0 && (
-        <Paper elevation={1} sx={{ p: 1.5, mb: 2, bgcolor: '#e8f5e9', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-          <Typography variant="body2" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
-            {selectedCaseIds.length} caso(s) seleccionado(s) para agrupación de clúster
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 1 }}>
-            <Button size="small" color="inherit" onClick={() => setSelectedCaseIds([])}>
-              Limpiar selección
-            </Button>
-            <Button
-              size="small"
-              variant="contained"
-              color="secondary"
-              startIcon={<BubbleChartIcon />}
-              disabled={selectedCaseIds.length < 2}
-              onClick={abrirClusterMultiSecretariado}
-            >
-              Determinar Clúster (LOTE/PRODUCTO/INSTITUCIÓN(ES))
-            </Button>
-          </Box>
-        </Paper>
-      )}
+      {/* =========================================================================
+          NIVEL 1: MI TRABAJO (TAREAS / PARTICIPACIÓN) + TOGGLE TABLA COMPLETA
+      ========================================================================= */}
+      <Paper elevation={1} sx={{ mb: 3, px: 2, pt: 1, pb: 1, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
+        <Tabs
+          value={tabParticipacion}
+          onChange={(_, val: 0 | 1 | 2) => setTabParticipacion(val)}
+          variant="scrollable"
+          scrollButtons="auto"
+          aria-label="Pestañas de participación"
+        >
+          <Tab
+            icon={<AssignmentTurnedInIcon fontSize="small" />}
+            iconPosition="start"
+            label={`Requieren mi acción (${casosMiAccion.length})`}
+            sx={{ fontWeight: 'bold' }}
+          />
+          <Tab
+            icon={<HourglassEmptyIcon fontSize="small" />}
+            iconPosition="start"
+            label={`En espera de otro rol (${casosEnEspera.length})`}
+          />
+          <Tab
+            icon={<ArchiveIcon fontSize="small" />}
+            iconPosition="start"
+            label={`Cerrados / Informativos (${casosInformativos.length})`}
+          />
+        </Tabs>
 
-      {/* TABLA 2: OFICIALES (Aplica el filtro: casosFiltrados) */}
-      <TableContainer component={Paper} elevation={2} sx={{ overflowX: 'auto' }}>
-        <Table sx={{ minWidth: 780 }}>
-          <TableHead sx={{ backgroundColor: '#e0e0e0' }}>
-            <TableRow>
-              {canMultiSelectCluster && <TableCell padding="checkbox" />}
-              <TableCell sx={{ fontWeight: 'bold' }}>ID Caso</TableCell>
-              <TableCell sx={{ fontWeight: 'bold' }}>Paciente</TableCell>
-              <TableCell sx={{ fontWeight: 'bold' }}>Fase Actual</TableCell>
-              <TableCell sx={{ fontWeight: 'bold' }}>Estado de Flujo</TableCell>
-              <TableCell sx={{ fontWeight: 'bold' }}>Turno Actual</TableCell>
-              <TableCell sx={{ fontWeight: 'bold' }}>Nivel de Riesgo</TableCell>
-              <TableCell sx={{ fontWeight: 'bold' }}>Tiempo SLA</TableCell>
-              {isEsaviInstitucional && <TableCell sx={{ fontWeight: 'bold', textAlign: 'center' }}>Clúster</TableCell>}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {casosFiltrados.length > 0 ? (
-              casosFiltrados.map((caso) => {
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={vistaModo}
+          onChange={(_, next) => { if (next) setVistaModo(next); }}
+          aria-label="Modo de visualización"
+        >
+          <ToggleButton value="TAREAS">
+            <ViewAgendaIcon fontSize="small" sx={{ mr: 0.5 }} />
+            Mis Tareas
+          </ToggleButton>
+          <ToggleButton value="TABLA">
+            <TableRowsIcon fontSize="small" sx={{ mr: 0.5 }} />
+            Tabla Completa ({casosFiltrados.length})
+          </ToggleButton>
+        </ToggleButtonGroup>
+      </Paper>
+
+      {vistaModo === 'TAREAS' ? (
+        <Box sx={{ mb: 4 }}>
+          {listaTabActiva.length === 0 ? (
+            <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', bgcolor: '#fafafa' }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 'bold', mb: 0.5 }}>
+                {tabParticipacion === 0
+                  ? '¡Al día! No tienes tareas pendientes en este momento.'
+                  : tabParticipacion === 1
+                    ? 'No hay casos activos esperando por otro rol con los filtros actuales.'
+                    : 'No hay expedientes cerrados o informativos con los filtros actuales.'}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                {tabParticipacion === 0
+                  ? 'Puedes revisar los casos en espera de otros roles o cambiar a Tabla Completa para consultar todo el padrón.'
+                  : 'Ajusta los filtros de búsqueda o revisa la pestaña Requieren mi acción.'}
+              </Typography>
+              {tabParticipacion === 0 && casosEnEspera.length > 0 && (
+                <Button size="small" variant="outlined" onClick={() => setTabParticipacion(1)}>
+                  Ver casos en espera ({casosEnEspera.length})
+                </Button>
+              )}
+            </Paper>
+          ) : (
+            <Stack spacing={2}>
+              {listaTabActiva.map(({ caso, evalTask }) => {
                 const sla = getSLAStatus(caso);
                 const slasPOE = calcularSLAsPOE(caso);
                 const meta = getWorkflowMeta(caso.estadoFlujo);
-                const miTurno = esTurnoDelUsuario({ estadoFlujo: caso.estadoFlujo, role: currentRole, subRoleSRS: userSubRoleSRS });
-                const isError = meta.esDevolucion;
                 const clustersCaso = conglomeradosActivos.filter((cl) => (caso.clusterIds || []).includes(cl.idCluster));
+                const tarea = evalTask.tareaPrincipal;
+                const tareasSecundarias = evalTask.tareas.slice(1);
+                const esMiAccion = evalTask.participacion === 'MI_ACCION';
                 const riesgoUpper = String(caso.riesgo || '').toUpperCase();
-                const riesgoColor = (riesgoUpper.includes('CRÍTICO') || riesgoUpper.includes('CRITICO')) ? 'error.main' :
-                                    riesgoUpper.includes('ALTO') ? 'warning.main' :
-                                    (riesgoUpper.includes('MODERADO') || riesgoUpper.includes('MEDIO')) ? 'info.main' : 'success.main';
+                const riesgoColor: 'error' | 'warning' | 'info' | 'success' =
+                  (riesgoUpper.includes('CRÍTICO') || riesgoUpper.includes('CRITICO')) ? 'error' :
+                  riesgoUpper.includes('ALTO') ? 'warning' :
+                  (riesgoUpper.includes('MODERADO') || riesgoUpper.includes('MEDIO')) ? 'info' : 'success';
+
                 return (
-                  <TableRow key={caso.id} hover onClick={() => navigate(`/caso/${caso.id}`)} sx={{ backgroundColor: isError ? '#ffebee' : sla.rowColor, cursor: 'pointer' }}>
-                    {canMultiSelectCluster && (
-                      <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          size="small"
-                          checked={selectedCaseIds.includes(caso.id)}
-                          onClick={(e) => toggleSeleccionCaso(e, caso.id)}
-                        />
-                      </TableCell>
-                    )}
-                    <TableCell>
-                      <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{caso.id}</Typography>
-                      {isSecretariado && caso.fase1bActiva && (
-                        <Chip
-                          label={
-                            (caso.fase1bVobosPendientes || 0) > 0
-                              ? `1B: ${caso.fase1bVobosPendientes} VoBo`
-                              : '1B Activa'
-                          }
-                          size="small"
-                          color={(caso.fase1bVobosPendientes || 0) > 0 ? 'warning' : 'info'}
-                          variant={(caso.fase1bVobosPendientes || 0) > 0 ? 'filled' : 'outlined'}
-                          sx={{ mt: 0.5, mr: 0.5 }}
-                        />
-                      )}
-                      {clustersCaso.map((cl) => (
-                        <Tooltip
-                          key={cl.idCluster}
-                          title={canGestionarClusters ? `Clúster ${cl.distintivo} — clic en × para quitar de este caso` : cl.distintivo}
-                        >
-                          <Chip
-                            icon={<BubbleChartIcon />}
-                            label={cl.distintivo}
-                            size="small"
-                            color="warning"
-                            variant="outlined"
-                            onClick={(e) => e.stopPropagation()}
-                            onDelete={
-                              canGestionarClusters
-                                ? (e) => {
-                                    e.stopPropagation();
-                                    setConfirmClusterAction({ tipo: 'QUITAR_CASO', cluster: cl, idCaso: caso.id });
-                                  }
-                                : undefined
-                            }
-                            sx={{ mt: 0.5, mr: 0.5, maxWidth: 240 }}
-                          />
-                        </Tooltip>
-                      ))}
-                    </TableCell>
-                    <TableCell>{caso.paciente}</TableCell>
-                    <TableCell><Chip label={getFaseName(caso.estadoFlujo)} size="small" /></TableCell>
-                    
-                    <TableCell>
-                      <Chip size="small" {...getEstadoChipProps(caso.estadoFlujo)} />
-                    </TableCell>
+                  <Paper
+                    key={caso.id}
+                    elevation={2}
+                    sx={{
+                      p: 2.5,
+                      borderLeft: '6px solid',
+                      borderColor: esMiAccion
+                        ? (tarea?.prioridad === 'ALTA' ? 'warning.main' : 'primary.main')
+                        : evalTask.participacion === 'EN_ESPERA'
+                          ? '#90a4ae'
+                          : 'success.main',
+                      bgcolor: meta.esDevolucion ? '#fff8f8' : '#ffffff',
+                    }}
+                  >
+                    <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ justifyContent: 'space-between', alignItems: { xs: 'stretch', md: 'flex-start' } }}>
+                      <Box sx={{ flex: 1 }}>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 1 }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 'bold', color: 'primary.dark' }}>
+                            {esMiAccion && tarea ? tarea.verbo : evalTask.etapaLabel}
+                          </Typography>
+                          {esMiAccion && tarea && (
+                            <Chip
+                              size="small"
+                              label={tarea.tipo === 'PARALELA' ? 'Paralela CMMN' : 'Etapa activa'}
+                              color={tarea.tipo === 'PARALELA' ? 'secondary' : 'primary'}
+                              variant="outlined"
+                            />
+                          )}
+                          {esMiAccion && tarea?.prioridad === 'ALTA' && (
+                            <Chip size="small" label="Prioridad Alta" color="warning" />
+                          )}
+                          <Chip size="small" {...getEstadoChipProps(caso.estadoFlujo)} />
+                        </Box>
 
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={miTurno ? 'Tu turno' : meta.rolResponsableLabel}
-                        color={miTurno ? 'success' : 'default'}
-                        variant={miTurno ? 'filled' : 'outlined'}
-                      />
-                    </TableCell>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{caso.id}</Typography>
+                          <Typography variant="body2" color="text.secondary">· {caso.paciente} · {caso.vacuna}</Typography>
+                          <Chip size="small" label={caso.riesgo || 'Sin clasificar'} color={riesgoColor} variant="outlined" />
+                          <Chip icon={<AccessTimeIcon />} size="small" label={sla.label} color={sla.color as any} />
+                          <Tooltip title={slasPOE.global14Dias.detalle}>
+                            <Chip size="small" label={slasPOE.global14Dias.etiqueta} color={slasPOE.global14Dias.color} variant="outlined" />
+                          </Tooltip>
+                          {clustersCaso.map((cl) => (
+                            <Chip
+                              key={cl.idCluster}
+                              icon={<BubbleChartIcon />}
+                              label={cl.distintivo}
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              onDelete={
+                                canGestionarClusters
+                                  ? () => setConfirmClusterAction({ tipo: 'QUITAR_CASO', cluster: cl, idCaso: caso.id })
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </Box>
 
-                    <TableCell>
-                      <Typography variant="body2" sx={{ fontWeight: 'bold', color: riesgoColor }}>
-                        {caso.riesgo}
-                      </Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, alignItems: 'flex-start' }}>
-                        <Chip icon={<AccessTimeIcon />} label={sla.label} color={sla.color as any} size="small" />
-                        <Tooltip title={slasPOE.global14Dias.detalle}>
-                          <Chip
-                            label={slasPOE.global14Dias.etiqueta}
-                            color={slasPOE.global14Dias.color}
-                            size="small"
-                            variant="outlined"
-                          />
-                        </Tooltip>
+                        <Divider sx={{ my: 1 }} />
+
+                        {esMiAccion && tarea ? (
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.4 }}>
+                            <Typography variant="body2" color="text.secondary">
+                              <strong>Por qué me toca:</strong> {tarea.porQueEsMia}
+                            </Typography>
+                            {tarea.prerrequisitos && (
+                              <Typography variant="caption" color="warning.dark">
+                                <strong>Requisitos previos:</strong> {tarea.prerrequisitos}
+                              </Typography>
+                            )}
+                            <Typography variant="caption" color="text.secondary">
+                              <strong>Al completarla:</strong> {tarea.siguienteAlTerminar}
+                            </Typography>
+                          </Box>
+                        ) : (
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.4 }}>
+                            <Typography variant="body2" color="text.secondary">
+                              <strong>Quién tiene el turno:</strong> {evalTask.responsableActual}
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                              {evalTask.motivoEspera}
+                            </Typography>
+                          </Box>
+                        )}
+
+                        {evalTask.ultimoHandoff && (
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                            <strong>Último movimiento:</strong> {evalTask.ultimoHandoff.usuario} ({evalTask.ultimoHandoff.fecha}) — {evalTask.ultimoHandoff.accion}
+                          </Typography>
+                        )}
+
+                        {tareasSecundarias.length > 0 && (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1.25 }}>
+                            {tareasSecundarias.map((sec) => (
+                              <Button
+                                key={sec.id}
+                                size="small"
+                                variant="outlined"
+                                color="secondary"
+                                onClick={() => navigate(sec.rutaDestino)}
+                              >
+                                + {sec.verbo}
+                              </Button>
+                            ))}
+                          </Box>
+                        )}
                       </Box>
-                    </TableCell>
-                    {isEsaviInstitucional && (
-                      <TableCell align="center" onClick={(e) => e.stopPropagation()}>
-                        <Tooltip title="Marcar o vincular conglomerado (LOTE/PRODUCTO/INSTITUCIÓN)">
-                          <Button size="small" variant="outlined" color="warning" startIcon={<BubbleChartIcon />} onClick={(e) => abrirClusterManualCaso(e, caso)}>
+
+                      <Stack direction={{ xs: 'row', md: 'column' }} spacing={1} sx={{ minWidth: { md: 220 }, alignItems: 'stretch' }}>
+                        {esMiAccion && tarea && (
+                          <Button
+                            variant="contained"
+                            color={tarea.prioridad === 'ALTA' ? 'warning' : 'primary'}
+                            endIcon={<ArrowForwardIcon />}
+                            onClick={() => navigate(tarea.rutaDestino)}
+                            sx={{ fontWeight: 'bold' }}
+                          >
+                            {tarea.verbo}
+                          </Button>
+                        )}
+                        <Button
+                          variant={esMiAccion ? 'outlined' : 'contained'}
+                          color="inherit"
+                          size="small"
+                          onClick={() => navigate(`/caso/${caso.id}`)}
+                        >
+                          {esMiAccion ? 'Ver expediente' : 'Consultar expediente'}
+                        </Button>
+                        {isEsaviInstitucional && (
+                          <Button
+                            size="small"
+                            variant="text"
+                            color="warning"
+                            startIcon={<BubbleChartIcon />}
+                            onClick={(e) => abrirClusterManualCaso(e, caso)}
+                          >
                             Clúster
                           </Button>
-                        </Tooltip>
-                      </TableCell>
-                    )}
-                  </TableRow>
+                        )}
+                      </Stack>
+                    </Stack>
+                  </Paper>
                 );
-              })
-            ) : (
-              <TableRow>
-                <TableCell colSpan={7 + (canMultiSelectCluster ? 1 : 0) + (isEsaviInstitucional ? 1 : 0)} align="center" sx={{ py: 3 }}>
-                  <Typography variant="body1" color="text.secondary">
-                    No se encontraron expedientes que coincidan con los criterios de búsqueda.
-                  </Typography>
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
+              })}
+            </Stack>
+          )}
+        </Box>
+      ) : (
+        <>
+          {canMultiSelectCluster && selectedCaseIds.length > 0 && (
+            <Paper elevation={1} sx={{ p: 1.5, mb: 2, bgcolor: '#e8f5e9', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+              <Typography variant="body2" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
+                {selectedCaseIds.length} caso(s) seleccionado(s) para agrupación de clúster
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Button size="small" color="inherit" onClick={() => setSelectedCaseIds([])}>
+                  Limpiar selección
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="secondary"
+                  startIcon={<BubbleChartIcon />}
+                  disabled={selectedCaseIds.length < 2}
+                  onClick={abrirClusterMultiSecretariado}
+                >
+                  Determinar Clúster (LOTE/PRODUCTO/INSTITUCIÓN(ES))
+                </Button>
+              </Box>
+            </Paper>
+          )}
+
+          {/* TABLA 2: OFICIALES (Aplica el filtro: casosFiltrados) */}
+          <TableContainer component={Paper} elevation={2} sx={{ overflowX: 'auto' }}>
+            <Table sx={{ minWidth: 780 }}>
+              <TableHead sx={{ backgroundColor: '#e0e0e0' }}>
+                <TableRow>
+                  {canMultiSelectCluster && <TableCell padding="checkbox" />}
+                  <TableCell sx={{ fontWeight: 'bold' }}>ID Caso</TableCell>
+                  <TableCell sx={{ fontWeight: 'bold' }}>Paciente</TableCell>
+                  <TableCell sx={{ fontWeight: 'bold' }}>Fase Actual</TableCell>
+                  <TableCell sx={{ fontWeight: 'bold' }}>Estado de Flujo</TableCell>
+                  <TableCell sx={{ fontWeight: 'bold' }}>Turno Actual</TableCell>
+                  <TableCell sx={{ fontWeight: 'bold' }}>Nivel de Riesgo</TableCell>
+                  <TableCell sx={{ fontWeight: 'bold' }}>Tiempo SLA</TableCell>
+                  {isEsaviInstitucional && <TableCell sx={{ fontWeight: 'bold', textAlign: 'center' }}>Clúster</TableCell>}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {evaluacionesPorCaso.length > 0 ? (
+                  evaluacionesPorCaso.map(({ caso, evalTask }) => {
+                    const sla = getSLAStatus(caso);
+                    const slasPOE = calcularSLAsPOE(caso);
+                    const meta = getWorkflowMeta(caso.estadoFlujo);
+                    const miTurno = evalTask.participacion === 'MI_ACCION';
+                    const isError = meta.esDevolucion;
+                    const clustersCaso = conglomeradosActivos.filter((cl) => (caso.clusterIds || []).includes(cl.idCluster));
+                    const riesgoUpper = String(caso.riesgo || '').toUpperCase();
+                    const riesgoColor = (riesgoUpper.includes('CRÍTICO') || riesgoUpper.includes('CRITICO')) ? 'error.main' :
+                                        riesgoUpper.includes('ALTO') ? 'warning.main' :
+                                        (riesgoUpper.includes('MODERADO') || riesgoUpper.includes('MEDIO')) ? 'info.main' : 'success.main';
+                    return (
+                      <TableRow key={caso.id} hover onClick={() => navigate(`/caso/${caso.id}`)} sx={{ backgroundColor: isError ? '#ffebee' : sla.rowColor, cursor: 'pointer' }}>
+                        {canMultiSelectCluster && (
+                          <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              size="small"
+                              checked={selectedCaseIds.includes(caso.id)}
+                              onClick={(e) => toggleSeleccionCaso(e, caso.id)}
+                            />
+                          </TableCell>
+                        )}
+                        <TableCell>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold' }}>{caso.id}</Typography>
+                          {isSecretariado && caso.fase1bActiva && (
+                            <Chip
+                              label={
+                                (caso.fase1bVobosPendientes || 0) > 0
+                                  ? `1B: ${caso.fase1bVobosPendientes} VoBo`
+                                  : '1B Activa'
+                              }
+                              size="small"
+                              color={(caso.fase1bVobosPendientes || 0) > 0 ? 'warning' : 'info'}
+                              variant={(caso.fase1bVobosPendientes || 0) > 0 ? 'filled' : 'outlined'}
+                              sx={{ mt: 0.5, mr: 0.5 }}
+                            />
+                          )}
+                          {clustersCaso.map((cl) => (
+                            <Tooltip
+                              key={cl.idCluster}
+                              title={canGestionarClusters ? `Clúster ${cl.distintivo} — clic en × para quitar de este caso` : cl.distintivo}
+                            >
+                              <Chip
+                                icon={<BubbleChartIcon />}
+                                label={cl.distintivo}
+                                size="small"
+                                color="warning"
+                                variant="outlined"
+                                onClick={(e) => e.stopPropagation()}
+                                onDelete={
+                                  canGestionarClusters
+                                    ? (e) => {
+                                        e.stopPropagation();
+                                        setConfirmClusterAction({ tipo: 'QUITAR_CASO', cluster: cl, idCaso: caso.id });
+                                      }
+                                    : undefined
+                                }
+                                sx={{ mt: 0.5, mr: 0.5, maxWidth: 240 }}
+                              />
+                            </Tooltip>
+                          ))}
+                        </TableCell>
+                        <TableCell>{caso.paciente}</TableCell>
+                        <TableCell><Chip label={getFaseName(caso.estadoFlujo)} size="small" /></TableCell>
+                        
+                        <TableCell>
+                          <Chip size="small" {...getEstadoChipProps(caso.estadoFlujo)} />
+                        </TableCell>
+
+                        <TableCell>
+                          <Chip
+                            size="small"
+                            label={miTurno ? 'Tu turno' : evalTask.responsableActual}
+                            color={miTurno ? 'success' : 'default'}
+                            variant={miTurno ? 'filled' : 'outlined'}
+                          />
+                        </TableCell>
+
+                        <TableCell>
+                          <Typography variant="body2" sx={{ fontWeight: 'bold', color: riesgoColor }}>
+                            {caso.riesgo}
+                          </Typography>
+                        </TableCell>
+                        <TableCell>
+                          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, alignItems: 'flex-start' }}>
+                            <Chip icon={<AccessTimeIcon />} label={sla.label} color={sla.color as any} size="small" />
+                            <Tooltip title={slasPOE.global14Dias.detalle}>
+                              <Chip
+                                label={slasPOE.global14Dias.etiqueta}
+                                color={slasPOE.global14Dias.color}
+                                size="small"
+                                variant="outlined"
+                              />
+                            </Tooltip>
+                          </Box>
+                        </TableCell>
+                        {isEsaviInstitucional && (
+                          <TableCell align="center" onClick={(e) => e.stopPropagation()}>
+                            <Tooltip title="Marcar o vincular conglomerado (LOTE/PRODUCTO/INSTITUCIÓN)">
+                              <Button size="small" variant="outlined" color="warning" startIcon={<BubbleChartIcon />} onClick={(e) => abrirClusterManualCaso(e, caso)}>
+                                Clúster
+                              </Button>
+                            </Tooltip>
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    );
+                  })
+                ) : (
+                  <TableRow>
+                    <TableCell colSpan={7 + (canMultiSelectCluster ? 1 : 0) + (isEsaviInstitucional ? 1 : 0)} align="center" sx={{ py: 3 }}>
+                      <Typography variant="body1" color="text.secondary">
+                        No se encontraron expedientes que coincidan con los criterios de búsqueda.
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </>
+      )}
 
       <ModalConglomerado
         open={clusterModalOpen}

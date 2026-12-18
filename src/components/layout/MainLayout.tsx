@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { 
   Box, AppBar, Toolbar, Typography, Drawer, List, ListItem, ListItemButton, 
-  ListItemIcon, ListItemText, Select, MenuItem, FormControl, ListSubheader, 
-  Badge, IconButton, Menu, Divider, Button, useTheme, useMediaQuery,
+  ListItemIcon, ListItemText, Select, FormControl, ListSubheader, 
+  Badge, IconButton, Divider, Button, useTheme, useMediaQuery,
   Snackbar, Alert, Dialog, DialogTitle, DialogContent, DialogActions, LinearProgress
 } from '@mui/material';
 import { Outlet, useNavigate } from 'react-router-dom';
@@ -12,13 +12,14 @@ import AddCircleIcon from '@mui/icons-material/AddCircle';
 import SearchIcon from '@mui/icons-material/Search';
 import GavelIcon from '@mui/icons-material/Gavel';
 import NotificationsIcon from '@mui/icons-material/Notifications';
-import CircleIcon from '@mui/icons-material/Circle';
 import LogoutIcon from '@mui/icons-material/Logout';
 import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
 import MenuIcon from '@mui/icons-material/Menu';
 import VpnKeyIcon from '@mui/icons-material/VpnKey';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import CambioClaveModal from '../auth/CambioClaveModal';
+import { ModalGuiaRACI } from '../common/ModalGuiaRACI';
 import { useIdleTimeout } from '../../hooks/useIdleTimeout';
 import { useAuthStore, type Role } from '../../store/useAuthStore';
 import { useCasesStore } from '../../store/useCasesStore';
@@ -28,6 +29,8 @@ import { useContentProtection } from '../../hooks/useContentProtection';
 import WatermarkOverlay from '../security/WatermarkOverlay';
 import SecurityShield from '../security/SecurityShield';
 import NetworkStatusBadge from '../offline/NetworkStatusBadge';
+import { NotificacionesMenu } from './NotificacionesMenu';
+import { contarNotificacionesPorTab } from '../../utils/notificacionesHelper';
 
 const drawerWidth = 260;
 
@@ -38,6 +41,7 @@ export default function MainLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [securityAlert, setSecurityAlert] = useState<string | null>(null);
   const [openCambioClave, setOpenCambioClave] = useState(false);
+  const [openGuiaRACI, setOpenGuiaRACI] = useState(false);
 
   // Manejador de intentos de violación de seguridad (DLP)
   const handleSecurityViolation = useCallback((type: string) => {
@@ -63,7 +67,7 @@ export default function MainLayout() {
   });
 
   // Se extrae la función logout del store global
-  const { currentRole, userSubRoleSRS, userName, logout, setRole } = useAuthStore();
+  const { currentRole, userSubRoleSRS, userName, userEmail, logout, setRole } = useAuthStore();
 
   // Función para manejar el Cierre de Sesión
   const handleLogout = useCallback(() => {
@@ -80,7 +84,15 @@ export default function MainLayout() {
   });
 
   // --- CONEXIÓN AL STORE CENTRAL DE CASOS ---
-  const { notificaciones, marcarNotificacionLeidaStore, cargarDatosBackend } = useCasesStore();
+  const {
+    casos,
+    notificaciones,
+    marcarNotificacionLeidaStore,
+    alternarLeidoNotificacionStore,
+    marcarTodasNotificacionesLeidasStore,
+    archivarNotificacionStore,
+    cargarDatosBackend,
+  } = useCasesStore();
 
   // --- CONEXIÓN AL STORE DE CATÁLOGOS ---
   const { setEstablecimientos } = useCatalogStore();
@@ -117,8 +129,8 @@ export default function MainLayout() {
     setMobileOpen(!mobileOpen);
   };
 
-  // Calcula cuántas notificaciones no están leídas desde el Store
-  const notificacionesNoLeidas = notificaciones.filter(n => !n.leido).length;
+  // Calcula cuántas notificaciones activas no están leídas (excluye archivadas)
+  const notificacionesNoLeidas = contarNotificacionesPorTab(notificaciones).sinLeer;
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: '#f5f5f5' }}>
@@ -174,55 +186,29 @@ export default function MainLayout() {
             </IconButton>
 
             {/* MENÚ DESPLEGABLE DE NOTIFICACIONES */}
-            <Menu
+            <NotificacionesMenu
               anchorEl={anchorElNotif}
               open={openNotifMenu}
               onClose={handleCloseNotif}
-              slotProps={{
-                paper: {
-                  elevation: 3,
-                  sx: { width: 350, maxHeight: 400, mt: 1.5, overflowY: 'auto' }
-                }
+              notificaciones={notificaciones}
+              casos={casos}
+              currentRole={currentRole}
+              userSubRoleSRS={userSubRoleSRS}
+              userEmail={userEmail}
+              onNavigate={(ruta) => navigate(ruta)}
+              onMarcarLeida={(idNotif) => {
+                void marcarNotificacionLeidaStore(idNotif);
               }}
-              transformOrigin={{ horizontal: 'right', vertical: 'top' }}
-              anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
-            >
-              <Box sx={{ px: 2, py: 1.5, bgcolor: '#f4f6f8', borderBottom: '1px solid #e0e0e0' }}>
-                <Typography variant="subtitle1" color="primary" sx={{ fontWeight: 'bold' }}>Notificaciones Recientes</Typography>
-              </Box>
-              
-              {notificaciones.map((notif) => (
-                <Box key={notif.id}>
-                  <MenuItem 
-                    onClick={() => {
-                      marcarNotificacionLeidaStore(notif.id);
-                    }} 
-                    sx={{ 
-                      display: 'flex', alignItems: 'flex-start', py: 1.5, px: 2, gap: 1.5,
-                      bgcolor: notif.leido ? 'transparent' : '#e3f2fd',
-                      whiteSpace: 'normal' // Permite que el texto baje de línea si es largo
-                    }}
-                  >
-                    <Box sx={{ mt: 0.5 }}>
-                      <CircleIcon sx={{ fontSize: 10, color: notif.leido ? 'transparent' : 'primary.main' }} />
-                    </Box>
-                    <Box>
-                      <Typography variant="body2" sx={{ fontWeight: notif.leido ? 'normal' : 'bold', color: 'text.primary', mb: 0.5 }}>
-                        {notif.texto}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {notif.fecha}
-                      </Typography>
-                    </Box>
-                  </MenuItem>
-                  <Divider sx={{ my: 0 }} />
-                </Box>
-              ))}
-
-              <Box sx={{ textAlign: 'center', p: 1 }}>
-                <Button size="small" color="primary" onClick={handleCloseNotif}>Ver Todas</Button>
-              </Box>
-            </Menu>
+              onAlternarLeido={(idNotif, leido) => {
+                void alternarLeidoNotificacionStore(idNotif, leido);
+              }}
+              onArchivar={(idNotif) => {
+                void archivarNotificacionStore(idNotif, true);
+              }}
+              onMarcarTodasLeidas={() => {
+                void marcarTodasNotificacionesLeidasStore();
+              }}
+            />
 
           </Box>
         </Toolbar>
@@ -247,6 +233,22 @@ export default function MainLayout() {
               <ListItemButton onClick={() => navigate(currentRole === 'COMITE_EXTERNO' ? '/bandeja-comite' : '/')}>
                 <ListItemIcon><DashboardIcon color="primary" /></ListItemIcon>
                 <ListItemText primary="Bandeja de Casos" />
+              </ListItemButton>
+            </ListItem>
+
+            <ListItem disablePadding>
+              <ListItemButton
+                onClick={() => {
+                  navigate('/notificaciones');
+                  setMobileOpen(false);
+                }}
+              >
+                <ListItemIcon>
+                  <Badge badgeContent={notificacionesNoLeidas} color="error">
+                    <NotificationsIcon color="primary" />
+                  </Badge>
+                </ListItemIcon>
+                <ListItemText primary="Notificaciones" />
               </ListItemButton>
             </ListItem>
 
@@ -294,6 +296,17 @@ export default function MainLayout() {
           <Divider sx={{ my: 2 }} />
           <List>
             <ListItem disablePadding>
+              <ListItemButton
+                onClick={() => {
+                  setOpenGuiaRACI(true);
+                  setMobileOpen(false);
+                }}
+              >
+                <ListItemIcon><AccountTreeIcon color="primary" /></ListItemIcon>
+                <ListItemText primary="Guía RACI (POE)" />
+              </ListItemButton>
+            </ListItem>
+            <ListItem disablePadding>
               <ListItemButton onClick={handleLogout}>
                 <ListItemIcon><LogoutIcon color="error" /></ListItemIcon>
                 <ListItemText primary="Cerrar Sesión" sx={{ color: 'error.main' }} />
@@ -317,6 +330,17 @@ export default function MainLayout() {
                 <ListItemButton onClick={() => navigate(currentRole === 'COMITE_EXTERNO' ? '/bandeja-comite' : '/')}>
                   <ListItemIcon><DashboardIcon color="primary" /></ListItemIcon>
                   <ListItemText primary="Bandeja de Casos" />
+                </ListItemButton>
+              </ListItem>
+
+              <ListItem disablePadding>
+                <ListItemButton onClick={() => navigate('/notificaciones')}>
+                  <ListItemIcon>
+                    <Badge badgeContent={notificacionesNoLeidas} color="error">
+                      <NotificationsIcon color="primary" />
+                    </Badge>
+                  </ListItemIcon>
+                  <ListItemText primary="Notificaciones" />
                 </ListItemButton>
               </ListItem>
 
@@ -360,6 +384,12 @@ export default function MainLayout() {
             {/* BOTÓN CERRAR SESIÓN EN SIDEBAR (Solo visible en pantallas pequeñas si no caben arriba, pero se deja por consistencia) */}
             <Divider sx={{ my: 2 }} />
             <List>
+              <ListItem disablePadding>
+                <ListItemButton onClick={() => setOpenGuiaRACI(true)}>
+                  <ListItemIcon><AccountTreeIcon color="primary" /></ListItemIcon>
+                  <ListItemText primary="Guía RACI (POE)" />
+                </ListItemButton>
+              </ListItem>
               <ListItem disablePadding sx={{ display: { sm: 'none' } }}>
                 <ListItemButton onClick={handleLogout}>
                   <ListItemIcon><LogoutIcon color="error" /></ListItemIcon>
@@ -406,6 +436,9 @@ export default function MainLayout() {
 
       {/* MODAL PARA CAMBIO DE CONTRASEÑA AUTOSERVICIO */}
       <CambioClaveModal open={openCambioClave} onClose={() => setOpenCambioClave(false)} />
+
+      {/* MODAL REFERENCIA RACI DEL POE */}
+      <ModalGuiaRACI open={openGuiaRACI} onClose={() => setOpenGuiaRACI(false)} />
 
       {/* MODAL DE ADVERTENCIA POR INACTIVIDAD DE SESIÓN */}
       <Dialog open={isWarningOpen} maxWidth="xs" fullWidth>

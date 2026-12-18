@@ -382,6 +382,17 @@ export default function InformeTecnico() {
 
   const handleGuardarAnexoVIII = async () => {
     if (!id || !form) return;
+    const resumenOk = (form.resumenEjecutivo || '').trim().length >= 20;
+    const conclusionesOk = (form.conclusionesYRecomendaciones || '').trim().length >= 15;
+    if (!resumenOk || !conclusionesOk) {
+      setEditMode(true);
+      setSaveMsg({
+        tipo: 'error',
+        texto:
+          "Complete al menos el Resumen Ejecutivo (mín. 20 caracteres) y las Conclusiones y Recomendaciones (mín. 15 caracteres), o utilice 'Generar Borrador con IA' antes de guardar el Anexo VIII.",
+      });
+      return;
+    }
     setSaving(true);
     setSaveMsg(null);
     const res = await guardarAnexoVIII(id, {

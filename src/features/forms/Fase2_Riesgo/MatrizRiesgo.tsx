@@ -207,7 +207,7 @@ export default function MatrizRiesgo() {
 
       const msg = `Reunión de evaluación realizada el ${data.fechaReunionEvaluacion} (${activeConfig.labelVersion}). Nivel de riesgo: ${riskConfig.etiquetaHistorica} (Puntaje: ${totalScore}/${activeConfig.maxScore}). El caso ha sido oficializado y asignado a ERR.`;
       
-      avanzarCaso(id, 'ASIGNADO_A_ERR', 'Fase 3: Asignación ERR', msg, riskConfig.etiquetaHistorica);
+      await avanzarCaso(id, 'ASIGNADO_A_ERR', 'Fase 3: Asignación ERR', msg, riskConfig.etiquetaHistorica);
       
       alert("Matriz guardada y caso oficializado correctamente");
       navigate(`/caso/${id}`);

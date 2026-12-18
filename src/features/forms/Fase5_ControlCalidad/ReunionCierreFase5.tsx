@@ -40,6 +40,7 @@ import TimelineIcon from '@mui/icons-material/Timeline';
 import { useAuthStore } from '../../../store/useAuthStore';
 import { useCasesStore } from '../../../store/useCasesStore';
 import { getPermisosSRS } from '../../../utils/srsPermissions';
+import { TaskHeaderBanner } from '../../../components/common/TaskHeaderBanner';
 import {
   obtenerExpediente,
   crearNotificacion,
@@ -378,6 +379,16 @@ export default function ReunionCierreFase5() {
           <strong>Modo Consulta:</strong> Esta reunión de cierre está en solo lectura para su rol o el expediente ya avanzó de esta etapa.
         </Alert>
       )}
+
+      <TaskHeaderBanner
+        caseId={id || ''}
+        rolResponsable="Equipo Coordinador Institucional / Líder ERR"
+        plazoLabel="Convocatoria ≤ 24 h · Meta 14 d"
+        esMiTurno={canEdit}
+        queHacer="Completar los 7 puntos del orden del día, consolidar la línea de tiempo, redactar la minuta y generar o guardar el Anexo VIII."
+        requisitos="Anexos V, VI y VII aprobados en la Auditoría Institucional (Fase 5.1A)."
+        alCompletar="El expediente avanza a Fase 5.2 (Elegibilidad SRS / Sección 6 de Fase 1B) para control de calidad regulatorio."
+      />
 
       {/* PROGRESO GENERAL DE CIERRE */}
       <Paper variant="outlined" sx={{ p: 2, mb: 3, bgcolor: '#f8fafc' }}>

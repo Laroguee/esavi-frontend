@@ -34,6 +34,7 @@ import {
 } from '../../services/fases789Service';
 import type { AccionRequerida, OficioDecisionF7, SeguimientoAccion } from '../../types/fases789';
 import PostConafavStepper from '../srs/PostConafavStepper';
+import { TaskHeaderBanner } from '../../components/common/TaskHeaderBanner';
 
 export default function SeguimientoAcciones() {
   const { id } = useParams();
@@ -262,6 +263,16 @@ export default function SeguimientoAcciones() {
           {feedback.texto}
         </Alert>
       )}
+
+      <TaskHeaderBanner
+        caseId={id || ''}
+        rolResponsable="Referente ESAVI Institucional"
+        plazoLabel={estadoFlujo === 'CIERRE_OBSERVADO' ? 'Cierre Observado (Subsanar)' : 'Fase 8: Seguimiento'}
+        esMiTurno={faseActivaParaEditar && currentRole === 'ESAVI_INSTITUCIONAL'}
+        queHacer="Registrar informes de avance por cada acción requerida del oficio y detallar las acciones finales de cierre."
+        requisitos="Oficio firmado remitido desde Fase 7 (o devolución desde Fase 9 ante dictamen observado)."
+        alCompletar="El expediente avanza a Fase 9 (Validación de Cierre SRS) para evaluación del Analista y VoBo del Coordinador."
+      />
 
       <PostConafavStepper estadoFlujo={estadoFlujo} />
 

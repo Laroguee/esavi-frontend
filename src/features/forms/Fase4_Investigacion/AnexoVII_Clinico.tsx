@@ -475,7 +475,7 @@ export default function AnexoVII_Clinico() {
         
         const casoActual = store.casos.find((c: any) => c.id === id);
         if (casoActual?.estadoFlujo === 'DEVUELTO_A_ERR') {
-          store.avanzarCaso(id, 'EN_INVESTIGACION', 'Fase 4: Investigación', 'Corrección aplicada al anexo. Listo para re-evaluación institucional.');
+          await store.avanzarCaso(id, 'EN_INVESTIGACION', 'Fase 4: Investigación', 'Corrección aplicada al anexo. Listo para re-evaluación institucional.');
         }
 
                 await clearDraft(); // Limpiar borrador local tras guardado exitoso

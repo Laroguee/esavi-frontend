@@ -36,6 +36,7 @@ import {
 import type { EvaluacionCierreData, InformeSRS1B } from '../../types/fase1b';
 import type { AccionRequerida, SeguimientoAccion } from '../../types/fases789';
 import PostConafavStepper from './PostConafavStepper';
+import { TaskHeaderBanner } from '../../components/common/TaskHeaderBanner';
 
 export default function ValidacionCierreSRS() {
   const { id } = useParams();
@@ -252,6 +253,16 @@ export default function ValidacionCierreSRS() {
           {feedback.texto}
         </Alert>
       )}
+
+      <TaskHeaderBanner
+        caseId={id || ''}
+        rolResponsable={srsPerms.isCoordinador ? 'Secretariado Coordinador Nacional' : 'Secretariado Analista SRS'}
+        plazoLabel={estadoFlujo === 'CERRADO' ? 'Cierre Definitivo' : 'Fase 9: Validación Final'}
+        esMiTurno={estadoFlujo === 'EN_VALIDACION_CIERRE' && srsPerms.isSecretariado && !srsPerms.isApoyo}
+        queHacer="Evaluar los informes de Fase 8 en la Sección 9 (1B), emitir dictamen Favorable u Observado y otorgar VoBo de Coordinador."
+        requisitos="El Referente ESAVI remitió el informe y acciones finales de cierre desde Fase 8."
+        alCompletar="Si es Favorable con VoBo se cierra el caso definitivamente; si es Observado retorna a Fase 8 para subsanación."
+      />
 
       <PostConafavStepper estadoFlujo={estadoFlujo} evaluacionCierreLista={evaluacionListaParaVoBo} />
 

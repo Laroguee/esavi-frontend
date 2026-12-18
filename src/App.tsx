@@ -25,6 +25,7 @@ import SeguimientoAcciones from './features/cases/SeguimientoAcciones';
 import ValidacionCierreSRS from './features/srs/ValidacionCierreSRS';
 import AnexoII_Presentacion from './features/cases/AnexoII_Presentacion';
 import ReporteSituacion from './features/cases/ReporteSituacion';
+import BandejaNotificaciones from './features/notifications/BandejaNotificaciones';
 
 const RouterComponent = import.meta.env.VITE_ROUTER_MODE === 'browser' ? BrowserRouter : HashRouter;
 
@@ -71,6 +72,7 @@ export default function App() {
             <Route path="validacion-cierre/:id" element={<ValidacionCierreSRS />} />
             <Route path="anexo-ii/:id" element={<AnexoII_Presentacion />} />
             <Route path="sitrep/:id" element={<ReporteSituacion />} />
+            <Route path="notificaciones" element={<BandejaNotificaciones />} />
           </Route>
         </Route>
       </Routes>

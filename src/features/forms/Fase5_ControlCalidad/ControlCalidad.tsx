@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Box, Typography, Grid, Card, CardContent, FormControlLabel, RadioGroup, Radio, TextField, Button, Alert, Chip } from '@mui/material';
+import { Box, Typography, Grid, Card, CardContent, FormControlLabel, RadioGroup, Radio, TextField, Button, Alert, Chip, Paper, Stack } from '@mui/material';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { useNavigate } from 'react-router-dom';
@@ -186,7 +186,7 @@ export default function ControlCalidad({ casoId, onClose }: ControlCalidadProps)
     if (onClose) onClose(); else navigate(`/caso/${casoId}`);
   };
 
-  const handleAprobarFinal = () => {
+  const handleAprobarFinal = async () => {
     if (isSecretariado && !isSecretariadoCoordinador) {
       alert('La aprobación y envío al comité (Fase 5.2) corresponde exclusivamente al Secretariado Coordinador.');
       return;
@@ -223,9 +223,9 @@ export default function ControlCalidad({ casoId, onClose }: ControlCalidadProps)
       : `Expediente aprobado por ${currentRole}. Avanza a ${nuevoEstado}.`;
 
     guardarAuditoriaFase5(casoId, currentRole || 'Desconocido', nuevoEstado, evaluacionesLimpias);
-    avanzarCaso(casoId, nuevoEstado, nuevaFase, msg);
+    await avanzarCaso(casoId, nuevoEstado, nuevaFase, msg);
     if (isJefe && import.meta.env.VITE_USE_API === 'true') {
-      crearNotificacion({
+      await crearNotificacion({
         id_caso: casoId,
         rol_destino: 'ESAVI_INSTITUCIONAL',
         texto: `Los 3 componentes del caso ${casoId} fueron aprobados. Realice la Reunión de Cierre de 7 puntos y el Anexo VIII antes de remitir a SRS.`,
@@ -256,6 +256,69 @@ export default function ControlCalidad({ casoId, onClose }: ControlCalidadProps)
           <Typography variant="body2" color="text.secondary">Fase 5: Revisión de anexos de la investigación de campo.</Typography>
         </Box>
       </Box>
+
+      {!isPaseDeMando && (() => {
+        const resumenComponentes = [
+          {
+            label: 'Anexo V · Inmuno',
+            estado: evaluaciones['Anexo V (Puesto de Vacunación)']?.estado || '',
+            rol: 'INMUNO_INSTITUCIONAL',
+          },
+          {
+            label: 'Anexo VI · Epidemio',
+            estado: evaluaciones['Anexo VI (Domiciliaria)']?.estado || '',
+            rol: 'EPIDEMIO_INSTITUCIONAL',
+          },
+          {
+            label: 'Anexo VII · Clínico',
+            estado: evaluaciones['Anexo VII (Clínico)']?.estado || '',
+            rol: 'ESAVI_INSTITUCIONAL',
+          },
+        ];
+        const aprobadosCount = resumenComponentes.filter((r) => r.estado === 'aprobado').length;
+        const pendientesLabels = resumenComponentes
+          .filter((r) => r.estado !== 'aprobado')
+          .map((r) => `${r.label} (${r.rol})`);
+        return (
+          <Paper variant="outlined" sx={{ p: 1.5, mb: 2.5, bgcolor: '#f8fafc' }}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              spacing={1}
+              sx={{ flexWrap: 'wrap', alignItems: { xs: 'flex-start', sm: 'center' }, mb: 0.75 }}
+            >
+              <Typography variant="caption" sx={{ fontWeight: 'bold', color: 'text.primary' }}>
+                Avance de aprobación ({aprobadosCount}/3):
+              </Typography>
+              {resumenComponentes.map((item) => (
+                <Chip
+                  key={item.label}
+                  size="small"
+                  label={`${item.label}: ${
+                    item.estado === 'aprobado'
+                      ? 'Aprobado'
+                      : item.estado === 'observado'
+                        ? 'Observado'
+                        : 'Pendiente'
+                  }`}
+                  color={
+                    item.estado === 'aprobado'
+                      ? 'success'
+                      : item.estado === 'observado'
+                        ? 'error'
+                        : 'default'
+                  }
+                  variant={item.estado ? 'filled' : 'outlined'}
+                />
+              ))}
+            </Stack>
+            <Typography variant="caption" color="text.secondary">
+              {aprobadosCount === 3
+                ? 'Los 3 componentes están aprobados. Ya puede avanzar a la Reunión de Cierre de 7 puntos.'
+                : `Pendiente para habilitar Reunión de Cierre: ${pendientesLabels.join(', ')}.`}
+            </Typography>
+          </Paper>
+        );
+      })()}
 
       <Grid container spacing={3} sx={{ mb: 4 }}>
         {isPaseDeMando ? (

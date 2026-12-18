@@ -27,7 +27,12 @@ dist-ssr
 .env
 .env.*
 !.env.example
+!.env.e2e.example
 *.local
+
+# Playwright E2E
+playwright-report/
+test-results/
 
 # Scripts de poblacion y limpieza
 seedUsers.js

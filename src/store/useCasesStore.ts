@@ -8,13 +8,18 @@ import {
   listarCasos, 
   actualizarCaso,
   listarNotificaciones,
-  marcarNotificacionLeida,
+  actualizarEstadoNotificacion,
+  marcarVariasNotificacionesLeidas,
   agendarReunion,
   crearNotificacion,
   listarReuniones,
   listarHistoriales,
   registrarLog
 } from '../services/firebaseService';
+import {
+  extraerTimestampNotificacion,
+  ordenarNotificacionesDesc,
+} from '../utils/notificacionesHelper';
 import { useAuthStore } from './useAuthStore';
 import { useCatalogStore } from './useCatalogStore';
 import { guardarCasosEnCache, obtenerCasosCache } from '../services/offline/offlineDB';
@@ -149,11 +154,41 @@ export interface CasoESAVI {
 }
 
 export interface Notificacion {
-  id: number;
+  id: string;
   texto: string;
   leido: boolean;
+  archivada: boolean;
   fecha: string;
+  fechaISO: string;
+  fechaExacta: string;
+  timestampMs: number;
   id_caso?: string;
+}
+
+function mapearYOrdenarNotificaciones(rawList: any[], validCaseIds: Set<string>): Notificacion[] {
+  const mapped: Notificacion[] = rawList.map((n: any) => {
+    const timestampMs = extraerTimestampNotificacion(n);
+    const fechaISO = String(
+      n.fecha_creacion || n.fecha || (timestampMs > 0 ? new Date(timestampMs).toISOString() : '')
+    );
+    const fechaRelativa = timestampMs > 0 ? dayjs(timestampMs).fromNow() : String(n.fecha || '');
+    const fechaExacta = timestampMs > 0 ? dayjs(timestampMs).format('DD/MM/YYYY HH:mm') : '';
+
+    return {
+      id: String(n.id),
+      texto: String(n.texto || ''),
+      leido: String(n.leido).toLowerCase() === 'true' || n.leido === true,
+      archivada: String(n.archivada).toLowerCase() === 'true' || n.archivada === true,
+      fecha: fechaRelativa,
+      fechaISO,
+      fechaExacta,
+      timestampMs,
+      id_caso: n.id_caso ? String(n.id_caso) : undefined,
+    };
+  });
+
+  const filtradas = mapped.filter((n) => !n.id_caso || validCaseIds.has(n.id_caso));
+  return ordenarNotificacionesDesc(filtradas);
 }
 
 interface CasesState {
@@ -199,7 +234,11 @@ interface CasesState {
   crearCaso: (nuevoCaso: CasoESAVI, datosCompletos?: any) => Promise<void>;
   devolverCaso: (idCaso: string, nuevoEstado: EstadoFlujo, observacion: string, anexo: string, textoNotificacion: string) => Promise<void>;
   avanzarCaso: (idCaso: string, nuevoEstado: EstadoFlujo, nuevaFase: string, textoNotificacion: string, nuevoRiesgo?: string, dictamenData?: any) => Promise<void>;
-  marcarNotificacionLeidaStore: (idNotif: number) => Promise<void>;
+  marcarNotificacionLeidaStore: (idNotif: string) => Promise<void>;
+  alternarLeidoNotificacionStore: (idNotif: string, leido: boolean) => Promise<void>;
+  marcarTodasNotificacionesLeidasStore: () => Promise<void>;
+  archivarNotificacionStore: (idNotif: string, archivada: boolean) => Promise<void>;
+  recargarNotificacionesStore: () => Promise<void>;
   agendarReunionStore: (casoId: string, nuevaReunion: AgendaReunion) => Promise<void>;
   marcarAnexoCompletado: (idCaso: string, anexo: 'III' | 'V' | 'VI' | 'VII') => Promise<void>;
   consolidarInvestigacionERRStore: (idCaso: string, resumenConsolidacion: string) => Promise<void>;
@@ -489,22 +528,11 @@ export const useCasesStore = create<CasesState>()(
             set({ casos: casosFiltrados });
           }
 
-          // 2. Cargar Notificaciones
+          // 2. Cargar Notificaciones (ordenadas de más reciente a más antigua)
           const resNotif = await listarNotificaciones(role, email);
           if (resNotif && resNotif.success && resNotif.data) {
-            const mappedNotifs: Notificacion[] = resNotif.data.map((n: any) => ({
-              id: Number(n.id),
-              texto: n.texto,
-              leido: String(n.leido).toLowerCase() === 'true',
-              fecha: dayjs(n.fecha_creacion || n.fecha).fromNow(),
-              id_caso: n.id_caso ? String(n.id_caso) : undefined
-            }));
-            
-            // Filtrar notificaciones asegurando que el caso asociado sea visible para este usuario
             const validCaseIds = new Set(get().casos.map(c => String(c.id)));
-            const notifsFiltradas = mappedNotifs.filter(n => !n.id_caso || validCaseIds.has(n.id_caso));
-            
-            set({ notificaciones: notifsFiltradas });
+            set({ notificaciones: mapearYOrdenarNotificaciones(resNotif.data, validCaseIds) });
           }
 
           // 3. Cargar Reuniones y adjuntarlas a los casos
@@ -914,14 +942,62 @@ export const useCasesStore = create<CasesState>()(
       },
 
       marcarNotificacionLeidaStore: async (idNotif) => {
-        if (import.meta.env.VITE_USE_API === 'true') {
-           await marcarNotificacionLeida(idNotif);
-        }
+        await get().alternarLeidoNotificacionStore(String(idNotif), true);
+      },
+
+      alternarLeidoNotificacionStore: async (idNotif, leido) => {
+        const idStr = String(idNotif);
         set((state) => ({
-          notificaciones: state.notificaciones.map(n => 
-            n.id === idNotif ? { ...n, leido: true } : n
-          )
+          notificaciones: state.notificaciones.map((n) =>
+            String(n.id) === idStr ? { ...n, leido } : n
+          ),
         }));
+        if (import.meta.env.VITE_USE_API === 'true') {
+          await actualizarEstadoNotificacion(idStr, { leido });
+        }
+      },
+
+      marcarTodasNotificacionesLeidasStore: async () => {
+        const pendientesIds = get()
+          .notificaciones.filter((n) => !n.archivada && !n.leido)
+          .map((n) => String(n.id));
+        if (pendientesIds.length === 0) return;
+
+        const pendientesSet = new Set(pendientesIds);
+        set((state) => ({
+          notificaciones: state.notificaciones.map((n) =>
+            pendientesSet.has(String(n.id)) ? { ...n, leido: true } : n
+          ),
+        }));
+        if (import.meta.env.VITE_USE_API === 'true') {
+          await marcarVariasNotificacionesLeidas(pendientesIds);
+        }
+      },
+
+      archivarNotificacionStore: async (idNotif, archivada) => {
+        const idStr = String(idNotif);
+        set((state) => ({
+          notificaciones: state.notificaciones.map((n) =>
+            String(n.id) === idStr ? { ...n, archivada } : n
+          ),
+        }));
+        if (import.meta.env.VITE_USE_API === 'true') {
+          await actualizarEstadoNotificacion(idStr, { archivada });
+        }
+      },
+
+      recargarNotificacionesStore: async () => {
+        if (import.meta.env.VITE_USE_API !== 'true') return;
+        const authState = useAuthStore.getState();
+        const role = authState.currentRole || '';
+        const email = authState.userEmail || '';
+        if (!role) return;
+
+        const resNotif = await listarNotificaciones(role, email);
+        if (resNotif && resNotif.success && resNotif.data) {
+          const validCaseIds = new Set(get().casos.map((c) => String(c.id)));
+          set({ notificaciones: mapearYOrdenarNotificaciones(resNotif.data, validCaseIds) });
+        }
       },
         
       agregarLogStore: async (idCaso, textoNotificacion) => {
@@ -1373,11 +1449,32 @@ export const useCasesStore = create<CasesState>()(
     }),
     {
       name: 'esavi-cases-storage',
-      version: 2,
-      migrate: (persistedState: any) => ({
-        conglomerados: [],
-        ...persistedState,
-      }),
+      version: 3,
+      migrate: (persistedState: any) => {
+        const prevNotifs = Array.isArray(persistedState?.notificaciones)
+          ? persistedState.notificaciones
+          : [];
+        const normalizedNotifs: Notificacion[] = prevNotifs
+          .filter((n: any) => n && n.id !== undefined && String(n.id) !== 'NaN')
+          .map((n: any) => {
+            const timestampMs = extraerTimestampNotificacion(n);
+            return {
+              ...n,
+              id: String(n.id),
+              leido: Boolean(n.leido),
+              archivada: Boolean(n.archivada),
+              timestampMs,
+              fechaISO: n.fechaISO || (timestampMs > 0 ? new Date(timestampMs).toISOString() : ''),
+              fechaExacta: n.fechaExacta || (timestampMs > 0 ? dayjs(timestampMs).format('DD/MM/YYYY HH:mm') : ''),
+            };
+          });
+
+        return {
+          conglomerados: [],
+          ...persistedState,
+          notificaciones: ordenarNotificacionesDesc(normalizedNotifs),
+        };
+      },
     }
   )
 );

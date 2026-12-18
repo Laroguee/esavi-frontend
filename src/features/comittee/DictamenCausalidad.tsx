@@ -7,6 +7,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useCasesStore } from '../../store/useCasesStore';
 import { crearNotificacion } from '../../services/firebaseService';
+import { TaskHeaderBanner } from '../../components/common/TaskHeaderBanner';
 
 export const CLASIFICACIONES_OMS = [
   { codigo: 'A1', descripcion: 'A1. Reacción relacionada con el producto de la vacuna' },
@@ -148,6 +149,15 @@ export default function DictamenCausalidad() {
         </Typography>
         <Button variant="outlined" onClick={() => navigate(-1)}>Volver</Button>
       </Box>
+
+      <TaskHeaderBanner
+        caseId={id}
+        rolResponsable="Comité Nacional CONAFAV"
+        plazoLabel="Fase 6: Evaluación de Causalidad"
+        queHacer="Revisar los anexos de campo, la matriz de riesgo y el Anexo VIII para emitir la clasificación oficial de causalidad OMS."
+        requisitos="Expediente aprobado por el Secretariado SRS (Fase 5.2) y sesión de comité convocada."
+        alCompletar="El expediente avanza a Fase 7 (Toma de Decisiones SRS) para emitir medidas y oficio hacia los referentes."
+      />
 
       {/* ÁREA DE LECTURA */}
       <Paper elevation={2} sx={{ p: 4, mb: 4, bgcolor: '#f8f9fa' }}>

@@ -39,7 +39,7 @@ export interface VoiceTextFieldProps extends Omit<TextFieldProps, 'onChange'> {
   InputProps?: any;
 }
 
-export const VoiceTextField: React.FC<VoiceTextFieldProps> = ({
+export const VoiceTextField = React.forwardRef<HTMLInputElement | HTMLTextAreaElement, VoiceTextFieldProps>(({
   value = '',
   onChange,
   onVoiceTranscript,
@@ -48,8 +48,9 @@ export const VoiceTextField: React.FC<VoiceTextFieldProps> = ({
   InputProps,
   helperText,
   slotProps,
+  inputRef,
   ...restProps
-}) => {
+}, ref) => {
   const [prevValue, setPrevValue] = useState<string>(value);
   const [internalValue, setInternalValue] = useState<string>(value);
   const [liveInterim, setLiveInterim] = useState<string>('');
@@ -159,6 +160,7 @@ export const VoiceTextField: React.FC<VoiceTextFieldProps> = ({
     <Box sx={{ width: '100%', position: 'relative' }}>
       <TextField
         {...restProps}
+        inputRef={ref || inputRef}
         value={internalValue}
         onChange={handleManualChange}
         helperText={
@@ -191,4 +193,6 @@ export const VoiceTextField: React.FC<VoiceTextFieldProps> = ({
       />
     </Box>
   );
-};
+});
+
+VoiceTextField.displayName = 'VoiceTextField';

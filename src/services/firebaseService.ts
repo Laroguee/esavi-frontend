@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { collection, doc, setDoc, getDoc, getDocs, updateDoc, query, where, addDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, getDoc, getDocs, updateDoc, query, where, addDoc, deleteDoc, writeBatch } from 'firebase/firestore';
 import { ref, uploadString, getDownloadURL, listAll } from 'firebase/storage';
 import { db } from '../config/firebase';
 
@@ -568,7 +568,8 @@ export async function crearNotificacion(item: any) {
       ...item,
       fecha: nowIso,
       fecha_creacion: item.fecha_creacion || nowIso,
-      leido: false
+      leido: false,
+      archivada: false
     };
     const notifId = `NOTIF-${Date.now()}`;
     const docId = item.id_caso ? `${item.id_caso}_${notifId}` : notifId;
@@ -579,10 +580,34 @@ export async function crearNotificacion(item: any) {
   }
 }
 
-export async function marcarNotificacionLeida(id: string | number) {
+export async function actualizarEstadoNotificacion(
+  id: string | number,
+  cambios: { leido?: boolean; archivada?: boolean }
+) {
   try {
     const docRef = doc(db, 'notificaciones', String(id));
-    await updateDoc(docRef, { leido: true });
+    await updateDoc(docRef, cambios);
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message };
+  }
+}
+
+export async function marcarNotificacionLeida(id: string | number) {
+  return actualizarEstadoNotificacion(id, { leido: true });
+}
+
+export async function marcarVariasNotificacionesLeidas(ids: (string | number)[]) {
+  try {
+    const unicos = Array.from(new Set(ids.map((i) => String(i)).filter(Boolean)));
+    for (let i = 0; i < unicos.length; i += 400) {
+      const bloque = unicos.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const idNotif of bloque) {
+        batch.update(doc(db, 'notificaciones', idNotif), { leido: true });
+      }
+      await batch.commit();
+    }
     return { success: true };
   } catch (error: any) {
     return { success: false, error: error.message };

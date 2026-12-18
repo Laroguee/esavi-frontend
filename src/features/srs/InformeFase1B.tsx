@@ -282,9 +282,124 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
     });
   };
 
+  const handleConfirmarSinHallazgos = async (
+    seccion: 'conglomerados' | 'evidencia_cientifica' | 'investigacion_regulatoria' | 'seguimiento_proceso'
+  ) => {
+    let datosConfirmados: InformeSRS1B['secciones'][typeof seccion]['datos'];
+
+    if (seccion === 'conglomerados') {
+      const actual = informe.secciones.conglomerados.datos;
+      datosConfirmados = {
+        ...actual,
+        analisisBaseNacional:
+          actual.analisisBaseNacional ||
+          'Verificado en base nacional SRS: sin conglomerados ni señales asociadas a la fecha.',
+        conclusionesConglomerado: actual.conclusionesConglomerado || 'Sin hallazgos / No aplica.',
+      };
+    } else if (seccion === 'evidencia_cientifica') {
+      const actual = informe.secciones.evidencia_cientifica.datos;
+      datosConfirmados = {
+        ...actual,
+        resumenGrade:
+          actual.resumenGrade ||
+          'Búsqueda documental verificada: sin evidencia científica adicional o hallazgos nuevos aplicables.',
+      };
+    } else if (seccion === 'investigacion_regulatoria') {
+      const actual = informe.secciones.investigacion_regulatoria.datos;
+      datosConfirmados =
+        actual.agencias.length === 0 && actual.alertas.length === 0
+          ? {
+              ...actual,
+              agencias: [
+                {
+                  id: `NA-${Date.now()}`,
+                  agencia: 'Verificación SRS (Sin alertas)',
+                  resumen:
+                    'Consulta regulatoria verificada sin alertas de seguridad o calidad aplicables al lote/producto.',
+                  recomendaciones: 'Sin recomendaciones adicionales.',
+                  link: '',
+                },
+              ],
+            }
+          : actual;
+    } else {
+      const actual = informe.secciones.seguimiento_proceso.datos;
+      datosConfirmados =
+        actual.minutas.length === 0
+          ? {
+              ...actual,
+              minutas: [
+                {
+                  id: `SEG-${Date.now()}`,
+                  fecha: new Date().toISOString().slice(0, 10),
+                  faseSeguida: 'Fases 1A–4',
+                  resumen: 'Seguimiento de proceso verificado sin incidencias adicionales.',
+                  equipoInterinstitucional: 'SRS',
+                  decisionesTomadas: 'Continuar con flujo ordinario.',
+                },
+              ],
+            }
+          : actual;
+    }
+
+    setSavingSection(seccion);
+    setFeedback(null);
+    const res = await guardarSeccionFase1B({
+      idCaso: casoActual.id,
+      seccion,
+      estadoSeccion: 'BORRADOR',
+      datos: datosConfirmados,
+      informeActual: informe,
+    });
+    setSavingSection(null);
+
+    if (!res.success || !res.data) {
+      setFeedback({ type: 'error', msg: res.error || 'No se pudo confirmar la sección.' });
+      return;
+    }
+
+    setInforme(res.data);
+    sincronizarResumenFase1BStore(casoActual.id, {
+      fase1bVobosPendientes: res.vobosPendientes ?? contarVoBosPendientes(res.data),
+    });
+    setFeedback({
+      type: 'success',
+      msg: 'Sección confirmada como "Sin hallazgos / No aplica" y guardada en bitácora.',
+    });
+  };
+
   const elegibilidadDesbloqueada = ESTADOS_ELEGIBILIDAD_HABILITADOS.has(casoActual.estadoFlujo);
   const conafavDesbloqueado = ESTADOS_CONAFAV_HABILITADOS.has(casoActual.estadoFlujo);
   const cierreDesbloqueado = ESTADOS_CIERRE_HABILITADOS.has(casoActual.estadoFlujo);
+
+  const brightonVoBoOk = informe.secciones.brighton.voboEstado === 'APROBADO_VOBO';
+  const faltantesSecc2a5: string[] = [];
+  if (informe.secciones.conglomerados.estadoSeccion === 'SIN_INICIAR') {
+    faltantesSecc2a5.push('Secc. 2 (Conglomerados)');
+  }
+  if (informe.secciones.evidencia_cientifica.estadoSeccion === 'SIN_INICIAR') {
+    faltantesSecc2a5.push('Secc. 3 (Evidencia Científica)');
+  }
+  if (informe.secciones.investigacion_regulatoria.estadoSeccion === 'SIN_INICIAR') {
+    faltantesSecc2a5.push('Secc. 4 (Investigación Regulatoria)');
+  }
+  if (informe.secciones.seguimiento_proceso.estadoSeccion === 'SIN_INICIAR') {
+    faltantesSecc2a5.push('Secc. 5 (Seguimiento al Proceso)');
+  }
+  const prerequisitosElegibilidadOk = brightonVoBoOk && faltantesSecc2a5.length === 0;
+
+  const lockedMessageElegibilidad = !elegibilidadDesbloqueada
+    ? 'Esta sección se habilitará automáticamente cuando el Equipo Coordinador Institucional complete la Fase 5.1.'
+    : !prerequisitosElegibilidadOk
+      ? `Prerrequisitos pendientes para habilitar Elegibilidad: ${[
+          !brightonVoBoOk ? 'Sección 1 (Brighton) con VoBo aprobado' : '',
+          faltantesSecc2a5.length > 0
+            ? `${faltantesSecc2a5.join(', ')} (al menos guardadas o confirmadas como "Sin hallazgos / No aplica")`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('; ')}.`
+      : undefined;
 
   const enEtapaParalela = ['NUEVO', 'NORMAL', 'NOTIFICADO', 'PENDIENTE_OFICIALIZAR', 'EN_EVALUACION', 'EN_ASIGNACION', 'ASIGNADO_A_ERR', 'EN_INVESTIGACION', 'DEVUELTO_A_ERR', 'CORREGIDO_POR_ERR', 'CONSOLIDADO_ERR', 'EN_REVISION_INSTITUCIONAL', 'EN_REUNION_CIERRE_F5'].includes(casoActual.estadoFlujo);
   const enEtapaElegibilidad = casoActual.estadoFlujo === 'PENDIENTE_ELEGIBILIDAD_SRS';
@@ -386,6 +501,7 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         canCoordinadorOverride={canCoordinadorOverride}
         analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'conglomerados'}
+        onConfirmarSinHallazgos={() => handleConfirmarSinHallazgos('conglomerados')}
         onSave={(dest) => handleSaveSection('conglomerados', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('conglomerados', dec, obs)}
       >
@@ -413,6 +529,7 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         canCoordinadorOverride={canCoordinadorOverride}
         analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'evidencia_cientifica'}
+        onConfirmarSinHallazgos={() => handleConfirmarSinHallazgos('evidencia_cientifica')}
         onSave={(dest) => handleSaveSection('evidencia_cientifica', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('evidencia_cientifica', dec, obs)}
       >
@@ -439,6 +556,7 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         canCoordinadorOverride={canCoordinadorOverride}
         analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'investigacion_regulatoria'}
+        onConfirmarSinHallazgos={() => handleConfirmarSinHallazgos('investigacion_regulatoria')}
         onSave={(dest) => handleSaveSection('investigacion_regulatoria', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('investigacion_regulatoria', dec, obs)}
       >
@@ -465,6 +583,7 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         canCoordinadorOverride={canCoordinadorOverride}
         analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'seguimiento_proceso'}
+        onConfirmarSinHallazgos={() => handleConfirmarSinHallazgos('seguimiento_proceso')}
         onSave={(dest) => handleSaveSection('seguimiento_proceso', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('seguimiento_proceso', dec, obs)}
       >
@@ -491,10 +610,45 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
         canCoordinadorOverride={canCoordinadorOverride}
         analistaEmail={analistaAsignadoLower}
         saving={savingSection === 'elegibilidad'}
-        lockedMessage={
-          !elegibilidadDesbloqueada
-            ? 'Esta sección se habilitará automáticamente cuando el Equipo Coordinador Institucional complete la Fase 5.1.'
-            : undefined
+        lockedMessage={lockedMessageElegibilidad}
+        topBanner={
+          elegibilidadDesbloqueada ? (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2, p: 1.25, bgcolor: '#f8fafc', borderRadius: 1, border: '1px solid #e2e8f0' }}>
+              <Typography variant="caption" sx={{ fontWeight: 'bold', width: '100%', color: 'text.secondary' }}>
+                Prerrequisitos de Secciones 1–5 para Elegibilidad:
+              </Typography>
+              <Chip
+                size="small"
+                color={brightonVoBoOk ? 'success' : 'warning'}
+                variant={brightonVoBoOk ? 'filled' : 'outlined'}
+                label={`1. Brighton VoBo: ${brightonVoBoOk ? 'Aprobado' : 'Pendiente'}`}
+              />
+              <Chip
+                size="small"
+                color={informe.secciones.conglomerados.estadoSeccion !== 'SIN_INICIAR' ? 'success' : 'warning'}
+                variant={informe.secciones.conglomerados.estadoSeccion !== 'SIN_INICIAR' ? 'filled' : 'outlined'}
+                label={`2. Conglomerados: ${informe.secciones.conglomerados.estadoSeccion !== 'SIN_INICIAR' ? 'Confirmada' : 'Pendiente'}`}
+              />
+              <Chip
+                size="small"
+                color={informe.secciones.evidencia_cientifica.estadoSeccion !== 'SIN_INICIAR' ? 'success' : 'warning'}
+                variant={informe.secciones.evidencia_cientifica.estadoSeccion !== 'SIN_INICIAR' ? 'filled' : 'outlined'}
+                label={`3. Evidencia: ${informe.secciones.evidencia_cientifica.estadoSeccion !== 'SIN_INICIAR' ? 'Confirmada' : 'Pendiente'}`}
+              />
+              <Chip
+                size="small"
+                color={informe.secciones.investigacion_regulatoria.estadoSeccion !== 'SIN_INICIAR' ? 'success' : 'warning'}
+                variant={informe.secciones.investigacion_regulatoria.estadoSeccion !== 'SIN_INICIAR' ? 'filled' : 'outlined'}
+                label={`4. Regulatoria: ${informe.secciones.investigacion_regulatoria.estadoSeccion !== 'SIN_INICIAR' ? 'Confirmada' : 'Pendiente'}`}
+              />
+              <Chip
+                size="small"
+                color={informe.secciones.seguimiento_proceso.estadoSeccion !== 'SIN_INICIAR' ? 'success' : 'warning'}
+                variant={informe.secciones.seguimiento_proceso.estadoSeccion !== 'SIN_INICIAR' ? 'filled' : 'outlined'}
+                label={`5. Seguimiento: ${informe.secciones.seguimiento_proceso.estadoSeccion !== 'SIN_INICIAR' ? 'Confirmada' : 'Pendiente'}`}
+              />
+            </Box>
+          ) : undefined
         }
         onSave={(dest) => handleSaveSection('elegibilidad', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('elegibilidad', dec, obs)}
@@ -560,28 +714,30 @@ export default function InformeFase1B({ casoActual }: InformeFase1BProps) {
             ? 'Disponible a partir de la evaluación / dictamen de CONAFAV (Fase 6).'
             : undefined
         }
+        topBanner={
+          conafavDesbloqueado ? (
+            <Alert
+              severity="info"
+              sx={{ mb: 2 }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  variant="outlined"
+                  onClick={() => navigate(`/toma-decisiones/${casoActual.id}`)}
+                  sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}
+                >
+                  Ir a Pantalla Operativa Fase 7 (Oficio UVS)
+                </Button>
+              }
+            >
+              Las medidas y borradores guardados aquí precargan la pantalla de <strong>Fase 7</strong>, donde el Coordinador Nacional SRS adjunta la firma UVS y remite el oficio a Referentes (Paso 7.2).
+            </Alert>
+          ) : undefined
+        }
         onSave={(dest) => handleSaveSection('toma_decisiones_srs', dest)}
         onVoBo={(dec, obs) => handleVoBoSection('toma_decisiones_srs', dec, obs)}
       >
-        {conafavDesbloqueado && (
-          <Alert
-            severity="info"
-            sx={{ mb: 2 }}
-            action={
-              <Button
-                color="inherit"
-                size="small"
-                variant="outlined"
-                onClick={() => navigate(`/toma-decisiones/${casoActual.id}`)}
-                sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}
-              >
-                Ir a Pantalla Operativa Fase 7 (Oficio UVS)
-              </Button>
-            }
-          >
-            Las medidas y borradores guardados aquí precargan la pantalla de <strong>Fase 7</strong>, donde el Coordinador Nacional SRS adjunta la firma UVS y remite el oficio a Referentes (Paso 7.2).
-          </Alert>
-        )}
         <SeccionTomaDecisionesSRS
           idCaso={casoActual.id}
           data={informe.secciones.toma_decisiones_srs.datos}

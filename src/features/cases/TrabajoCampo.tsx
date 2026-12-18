@@ -12,6 +12,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 
 import { useCasesStore } from '../../store/useCasesStore';
 import { calcularSLA_ERR } from '../../utils/slaCalculator';
+import { evaluarParticipacionUsuario } from '../../utils/taskEngine';
 
 export default function TrabajoCampo() {
   const navigate = useNavigate();
@@ -33,41 +34,6 @@ export default function TrabajoCampo() {
       </Box>
     );
   }
-
-  // --- LÓGICA DE RENDEREIZADO DE ACCIONES SEGÚN EL ROL ---
-  const getActionBtn = (casoId: string, completado: boolean) => {
-    if (completado) {
-      return (
-        <Button size="small" variant="outlined" color="success" onClick={() => navigate(`/caso/${casoId}`)}>
-          Ver / Modificar Caso
-        </Button>
-      );
-    }
-
-    if (currentRole === 'INMUNO_LOCAL') {
-      return (
-        <Button size="small" variant="contained" color="secondary" endIcon={<ArrowForwardIcon />} onClick={() => navigate(`/caso/${casoId}`)}>
-          Gestionar Anexo V (Puesto)
-        </Button>
-      );
-    }
-    
-    if (currentRole === 'EPIDEMIO_LOCAL') {
-      return (
-        <Button size="small" variant="contained" color="primary" endIcon={<ArrowForwardIcon />} onClick={() => navigate(`/caso/${casoId}`)}>
-          Investigar Caso (ERR)
-        </Button>
-      );
-    }
-
-    if (currentRole === 'ESAVI_LOCAL') {
-      return (
-        <Button size="small" variant="outlined" color="primary" endIcon={<ArrowForwardIcon />} onClick={() => navigate(`/caso/${casoId}`)}>
-          Revisión Clínica (Anexo VII)
-        </Button>
-      );
-    }
-  };
 
   const parseDate = (dateStr: string) => {
     let parsed = dayjs(dateStr, "DD/MM/YYYY hh:mm A", true);
@@ -134,7 +100,8 @@ export default function TrabajoCampo() {
           const estadoValido = (
             caso.estadoFlujo === 'EN_INVESTIGACION' || 
             caso.estadoFlujo === 'ASIGNADO_A_ERR' || 
-            caso.estadoFlujo === 'DEVUELTO_A_ERR'
+            caso.estadoFlujo === 'DEVUELTO_A_ERR' ||
+            caso.estadoFlujo === 'CORREGIDO_POR_ERR'
           );
           if (!estadoValido) return false;
 
@@ -157,12 +124,12 @@ export default function TrabajoCampo() {
           return false;
         });
 
-        const fichasPendientes = casosParaMostrar.filter(c => {
-          if (currentRole === 'INMUNO_LOCAL') return !c.anexoV_completado;
-          if (currentRole === 'EPIDEMIO_LOCAL') return !c.anexoVI_completado;
-          if (currentRole === 'ESAVI_LOCAL') return !c.anexoVII_completado;
-          return true;
-        }).length;
+        const evaluados = casosParaMostrar.map((caso) => ({
+          caso,
+          evalTask: evaluarParticipacionUsuario(caso, { role: currentRole, userEmail }),
+        }));
+
+        const fichasPendientes = evaluados.filter((e) => e.evalTask.participacion === 'MI_ACCION').length;
 
         const casosAsignados = casosParaMostrar.length;
         const formulariosCompletados = casosAsignados - fichasPendientes;
@@ -199,14 +166,17 @@ export default function TrabajoCampo() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {casosParaMostrar.length > 0 ? (
-                    casosParaMostrar.map((caso) => {
-                      let isCompletado = false;
-                      if (currentRole === 'INMUNO_LOCAL') isCompletado = !!caso.anexoV_completado;
-                      if (currentRole === 'EPIDEMIO_LOCAL') isCompletado = !!caso.anexoVI_completado;
-                      if (currentRole === 'ESAVI_LOCAL') isCompletado = !!caso.anexoVII_completado;
-
-                      const labelEstado = caso.estadoFlujo === 'DEVUELTO_A_ERR' ? 'Devuelto por Observaciones' : caso.estadoFlujo === 'ASIGNADO_A_ERR' ? 'Recién Asignado' : 'En Proceso';
+                  {evaluados.length > 0 ? (
+                    evaluados.map(({ caso, evalTask }) => {
+                      const esMiAccion = evalTask.participacion === 'MI_ACCION';
+                      const tarea = evalTask.tareaPrincipal;
+                      const labelEstado = caso.estadoFlujo === 'DEVUELTO_A_ERR'
+                        ? 'Devuelto por Observaciones'
+                        : caso.estadoFlujo === 'ASIGNADO_A_ERR'
+                          ? 'Recién Asignado'
+                          : esMiAccion
+                            ? 'Tu turno'
+                            : 'En espera del equipo';
                       
                       return (
                         <TableRow key={caso.id} hover sx={{ '&:last-child td, &:last-child th': { border: 0 } }}>
@@ -217,22 +187,44 @@ export default function TrabajoCampo() {
                             <Chip 
                               label={labelEstado} 
                               size="small" 
-                              color={caso.estadoFlujo === 'DEVUELTO_A_ERR' ? 'error' : 'warning'} 
-                              variant={isCompletado ? 'filled' : 'outlined'} 
+                              color={caso.estadoFlujo === 'DEVUELTO_A_ERR' ? 'error' : esMiAccion ? 'warning' : 'success'} 
+                              variant={esMiAccion ? 'filled' : 'outlined'} 
                             />
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                              {esMiAccion ? tarea?.porQueEsMia : evalTask.motivoEspera}
+                            </Typography>
                           </TableCell>
                           <TableCell>
                             <Chip icon={<AccessTimeIcon />} label={calcularSLA_ERR(caso, currentRole || undefined).etiqueta} color={calcularSLA_ERR(caso, currentRole || undefined).color as any} size="small" />
                           </TableCell>
                           <TableCell align="center">
-                            {getActionBtn(caso.id, isCompletado)}
+                            {tarea ? (
+                              <Button
+                                size="small"
+                                variant="contained"
+                                color={tarea.prioridad === 'ALTA' ? 'warning' : 'primary'}
+                                endIcon={<ArrowForwardIcon />}
+                                onClick={() => navigate(tarea.rutaDestino)}
+                              >
+                                {tarea.verbo}
+                              </Button>
+                            ) : (
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                color="success"
+                                onClick={() => navigate(`/caso/${caso.id}`)}
+                              >
+                                Ver Expediente
+                              </Button>
+                            )}
                           </TableCell>
                         </TableRow>
                       );
                     })
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={5} align="center" sx={{ py: 3 }}>
+                      <TableCell colSpan={6} align="center" sx={{ py: 3 }}>
                         <Typography color="text.secondary">No hay casos asignados a tu cuenta en este momento.</Typography>
                       </TableCell>
                     </TableRow>

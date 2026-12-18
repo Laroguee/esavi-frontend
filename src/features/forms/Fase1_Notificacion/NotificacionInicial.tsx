@@ -585,7 +585,7 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
       await crearNotificacion({
         id_caso: idCasoNuevo,
         rol_destino: 'SECRETARIADO',
-        texto: `Se ha registrado una nueva Notificación Inicial (Caso ${idCasoNuevo}). Por favor, asigne un número de expediente y oficialice el caso.`
+        texto: `Nueva Notificación Inicial registrada (Caso ${idCasoNuevo}). Active la Fase 1B de Investigación Regulatoria si corresponde.`
       });
     }
 
@@ -1100,51 +1100,6 @@ export default function NotificacionInicial({ isModal, casoIdEdit, readOnly, onC
         </Box>
         <Box sx={{ p: { xs: 2, md: 4 } }}>
           <Grid container spacing={3}>
-            <Grid size={{ xs: 12, md: eventoPrincipalWatch === 'Otro' ? 6 : 12 }}>
-              <Controller
-                name="eventoPrincipal"
-                control={control}
-                render={({ field, fieldState }) => (
-                  <Autocomplete
-                    freeSolo={false}
-                    options={eventosEsavi.filter(e => e.activo).map(e => e.nombreNormalizado)}
-                    value={field.value || null}
-                    onChange={(_, val) => field.onChange(val || '')}
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        fullWidth
-                        required
-                        label="Evento ESAVI Principal (Término Normalizado)"
-                        placeholder="Seleccione el evento principal para vigilancia y clústeres..."
-                        error={!!fieldState.error}
-                        helperText={fieldState.error?.message || 'Utilizado para detección automática de conglomerados junto con lote y ventana de 30 días.'}
-                      />
-                    )}
-                  />
-                )}
-              />
-            </Grid>
-
-            {eventoPrincipalWatch === 'Otro' && (
-              <Grid size={{ xs: 12, md: 6 }}>
-                <Controller
-                  name="eventoPrincipalOtro"
-                  control={control}
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      {...field}
-                      fullWidth
-                      required
-                      label="Especifique otro evento ESAVI"
-                      error={!!fieldState.error}
-                      helperText={fieldState.error?.message}
-                    />
-                  )}
-                />
-              </Grid>
-            )}
-
             <Grid size={{ xs: 12, md: 4 }}>
               <Controller name="fechaInicioReaccion" control={control} render={({ field, fieldState }) => (
                 <TextField {...field} fullWidth type="date" label="Fecha inicio de reacción" required 

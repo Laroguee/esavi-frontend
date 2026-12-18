@@ -189,7 +189,7 @@ export default function AnexoIII_Logistica() {
         const store = useCasesStore.getState();
         const casoActual = store.casos.find((c: any) => c.id === id);
         if (casoActual?.estadoFlujo === 'DEVUELTO_A_ERR') {
-          store.avanzarCaso(id, 'EN_INVESTIGACION', 'Fase 4: Investigación', 'Corrección aplicada al anexo. Listo para re-evaluación institucional.');
+          await store.avanzarCaso(id, 'EN_INVESTIGACION', 'Fase 4: Investigación', 'Corrección aplicada al anexo. Listo para re-evaluación institucional.');
         }
       } else if (id) {
         // Fallback para modo sin API

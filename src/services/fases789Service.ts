@@ -12,7 +12,7 @@ import { db } from '../config/firebase';
 import { actualizarCaso, registrarLog } from './firebaseService';
 import { encolarCorreoNormativo } from './mailNotificationService';
 import { limpiarUndefinedProfundo } from '../utils/firestoreSanitizer';
-import type { InformeSRS1B } from '../types/fase1b';
+import type { InformeSRS1B, TomaDecisionesSRSData } from '../types/fase1b';
 import type {
   AccionRequerida,
   CierreDirectoRecord,
@@ -160,6 +160,108 @@ export async function obtenerOficioYAcciones(
   };
 }
 
+export interface EstadoCompuertaFase7Desde1B {
+  existe1B: boolean;
+  secc7ConafavVoBo: boolean;
+  secc8DecisionesVoBo: boolean;
+  voboSecc7: string;
+  voboSecc8: string;
+  borradorSecc8?: TomaDecisionesSRSData;
+}
+
+export async function obtenerEstadoCompuertaFase7Desde1B(
+  idCaso: string
+): Promise<EstadoCompuertaFase7Desde1B> {
+  if (!idCaso || import.meta.env.VITE_USE_API !== 'true') {
+    return {
+      existe1B: false,
+      secc7ConafavVoBo: true,
+      secc8DecisionesVoBo: true,
+      voboSecc7: 'NO_APLICA',
+      voboSecc8: 'NO_APLICA',
+    };
+  }
+  try {
+    const snap1b = await getDoc(doc(db, 'INFORME_SRS_1B', idCaso));
+    if (!snap1b.exists()) {
+      return {
+        existe1B: false,
+        secc7ConafavVoBo: true,
+        secc8DecisionesVoBo: true,
+        voboSecc7: 'NO_APLICA',
+        voboSecc8: 'NO_APLICA',
+      };
+    }
+    const inf = snap1b.data() as InformeSRS1B;
+    const vobo7 = inf?.secciones?.resumen_conafav?.voboEstado || 'PENDIENTE';
+    const vobo8 = inf?.secciones?.toma_decisiones_srs?.voboEstado || 'PENDIENTE';
+    return {
+      existe1B: true,
+      secc7ConafavVoBo: vobo7 === 'APROBADO_VOBO',
+      secc8DecisionesVoBo: vobo8 === 'APROBADO_VOBO',
+      voboSecc7: vobo7,
+      voboSecc8: vobo8,
+      borradorSecc8: inf?.secciones?.toma_decisiones_srs?.datos,
+    };
+  } catch {
+    return {
+      existe1B: false,
+      secc7ConafavVoBo: true,
+      secc8DecisionesVoBo: true,
+      voboSecc7: 'NO_APLICA',
+      voboSecc8: 'NO_APLICA',
+    };
+  }
+}
+
+async function sincronizarFase7HaciaSeccion8(
+  idCaso: string,
+  oficio: OficioDecisionF7,
+  acciones: AccionRequerida[],
+  usuario: string,
+  ahora: string
+): Promise<void> {
+  if (import.meta.env.VITE_USE_API !== 'true') return;
+  try {
+    const ref1b = doc(db, 'INFORME_SRS_1B', idCaso);
+    const snap1b = await getDoc(ref1b);
+    if (!snap1b.exists()) return;
+    const inf = snap1b.data() as InformeSRS1B;
+    const prevDatos = inf?.secciones?.toma_decisiones_srs?.datos;
+    if (!prevDatos) return;
+
+    const medidasSincronizadas = acciones.map((a) => ({
+      idAccion: a.idAccion,
+      descripcion: a.descripcion,
+      referenteEmail: a.referenteEmail,
+      institucionResponsable: a.institucionResponsable,
+    }));
+
+    await setDoc(
+      ref1b,
+      limpiarUndefinedProfundo({
+        secciones: {
+          toma_decisiones_srs: {
+            actualizadoPor: usuario,
+            fechaActualizacion: ahora,
+            datos: {
+              ...prevDatos,
+              medidasReferente: medidasSincronizadas,
+              destinatariosReferentes: oficio.destinatarios || [],
+              anexoTablaAgencias: oficio.anexoTablaAgencias || '',
+              anexoConsolidadoCientifico: oficio.anexoConsolidadoCientifico || '',
+              borradorOficioTexto: oficio.cuerpoEditablePreambulo || '',
+            },
+          },
+        },
+      }),
+      { merge: true }
+    );
+  } catch {
+    // No bloquear el guardado principal de Fase 7 si la sincronización secundaria falla
+  }
+}
+
 export async function guardarOficioYAccionesF7(
   idCaso: string,
   oficio: OficioDecisionF7,
@@ -194,6 +296,8 @@ export async function guardarOficioYAccionesF7(
           { merge: true }
         );
       }
+
+      await sincronizarFase7HaciaSeccion8(idCaso, oficioFinal, acciones, usuario, ahora);
     }
     return { success: true };
   } catch (error: any) {
@@ -206,8 +310,21 @@ export async function cerrarFase7YRemitirOficio(params: {
   oficio: OficioDecisionF7;
   acciones: AccionRequerida[];
   usuario: string;
+  requiereFase1B?: boolean;
 }): Promise<{ success: boolean; error?: string }> {
-  const { idCaso, oficio, acciones, usuario } = params;
+  const { idCaso, oficio, acciones, usuario, requiereFase1B } = params;
+  if (requiereFase1B && import.meta.env.VITE_USE_API === 'true') {
+    const compuerta = await obtenerEstadoCompuertaFase7Desde1B(idCaso);
+    if (compuerta.existe1B && (!compuerta.secc7ConafavVoBo || !compuerta.secc8DecisionesVoBo)) {
+      const faltantes: string[] = [];
+      if (!compuerta.secc7ConafavVoBo) faltantes.push('Sección 7 (Resumen CONAFAV)');
+      if (!compuerta.secc8DecisionesVoBo) faltantes.push('Sección 8 (Toma de Decisiones SRS)');
+      return {
+        success: false,
+        error: `Antes de remitir el Oficio UVS a Fase 8, el Coordinador Nacional debe otorgar VoBo en Fase 1B a: ${faltantes.join(' y ')}.`,
+      };
+    }
+  }
   if (!acciones || acciones.length === 0) {
     return { success: false, error: 'Debe definir al menos una acción requerida para remitir a referentes.' };
   }

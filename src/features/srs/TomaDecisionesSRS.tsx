@@ -27,16 +27,20 @@ import SendIcon from '@mui/icons-material/Send';
 import CancelIcon from '@mui/icons-material/Cancel';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
+import SyncIcon from '@mui/icons-material/Sync';
 import { useAuthStore, type MockUser } from '../../store/useAuthStore';
 import { useCasesStore } from '../../store/useCasesStore';
 import { listarUsuarios } from '../../services/adminService';
 import { actualizarCaso, subirArchivoEvidencia } from '../../services/firebaseService';
 import { getPermisosSRS } from '../../utils/srsPermissions';
+import { TaskHeaderBanner } from '../../components/common/TaskHeaderBanner';
 import {
   cerrarFase7YRemitirOficio,
   guardarOficioYAccionesF7,
+  obtenerEstadoCompuertaFase7Desde1B,
   obtenerOficioYAcciones,
   renderBloqueAccionesProtegido,
+  type EstadoCompuertaFase7Desde1B,
 } from '../../services/fases789Service';
 import type { AccionRequerida, DestinatarioOficioF7, OficioDecisionF7 } from '../../types/fases789';
 import ModalCierreDirecto from './ModalCierreDirecto';
@@ -64,6 +68,7 @@ export default function TomaDecisionesSRS() {
   const [referentesCatalog, setReferentesCatalog] = useState<DestinatarioOficioF7[]>([]);
   const [feedback, setFeedback] = useState<{ tipo: 'success' | 'error' | 'info'; texto: string } | null>(null);
   const [openCierreDirecto, setOpenCierreDirecto] = useState(false);
+  const [compuerta1B, setCompuerta1B] = useState<EstadoCompuertaFase7Desde1B | null>(null);
 
   const printRef = useRef<HTMLDivElement>(null);
   const handlePrint = useReactToPrint({
@@ -80,14 +85,18 @@ export default function TomaDecisionesSRS() {
         setLoading(false);
         return;
       }
-      const [resF7, resUsers] = await Promise.all([
+      const [resF7, resUsers, resCompuerta] = await Promise.all([
         obtenerOficioYAcciones(id, srsPerms.isSecretariado),
         listarUsuarios(),
+        srsPerms.isSecretariado && casoActual?.fase1bActiva
+          ? obtenerEstadoCompuertaFase7Desde1B(id)
+          : Promise.resolve(null),
       ]);
       if (!active) return;
 
       setOficio(resF7.oficio);
       setAcciones(resF7.acciones);
+      setCompuerta1B(resCompuerta);
 
       if (resUsers.success && Array.isArray(resUsers.data)) {
         const lista = (resUsers.data as MockUser[])
@@ -106,7 +115,7 @@ export default function TomaDecisionesSRS() {
     return () => {
       active = false;
     };
-  }, [id, srsPerms.isSecretariado]);
+  }, [id, srsPerms.isSecretariado, casoActual?.fase1bActiva]);
 
   if (!srsPerms.isSecretariado) {
     return (
@@ -130,6 +139,55 @@ export default function TomaDecisionesSRS() {
   const canEditRedaccion = !srsPerms.isApoyo && (srsPerms.isCoordinador || srsPerms.isAnalista) && !oficio.cerradoFase7;
   const canValidateActions = srsPerms.isCoordinador && !oficio.cerradoFase7;
   const canEditActions = canEditRedaccion;
+  const fase1bActiva = Boolean(casoActual?.fase1bActiva);
+  const compuerta1BCumplida =
+    !fase1bActiva ||
+    !compuerta1B?.existe1B ||
+    (compuerta1B.secc7ConafavVoBo && compuerta1B.secc8DecisionesVoBo);
+
+  const faltantes1B: string[] = [];
+  if (fase1bActiva && compuerta1B?.existe1B) {
+    if (!compuerta1B.secc7ConafavVoBo) faltantes1B.push('Sección 7 (Resumen CONAFAV)');
+    if (!compuerta1B.secc8DecisionesVoBo) faltantes1B.push('Sección 8 (Toma de Decisiones SRS)');
+  }
+
+  const handleSincronizarDesdeSeccion8 = () => {
+    const td = compuerta1B?.borradorSecc8;
+    if (!td || !id) return;
+    setOficio((prev) =>
+      prev
+        ? {
+            ...prev,
+            destinatarios:
+              td.destinatariosReferentes && td.destinatariosReferentes.length > 0
+                ? td.destinatariosReferentes
+                : prev.destinatarios,
+            anexoTablaAgencias: td.anexoTablaAgencias || prev.anexoTablaAgencias,
+            anexoConsolidadoCientifico: td.anexoConsolidadoCientifico || prev.anexoConsolidadoCientifico,
+          }
+        : prev
+    );
+    if (td.medidasReferente && td.medidasReferente.length > 0) {
+      setAcciones((prev) => {
+        const existentes = new Set(prev.map((a) => a.idAccion));
+        const nuevas: AccionRequerida[] = td.medidasReferente
+          .filter((m) => !existentes.has(m.idAccion))
+          .map((m) => ({
+            idAccion: m.idAccion,
+            idCaso: id,
+            descripcion: m.descripcion,
+            referenteEmail: m.referenteEmail,
+            institucionResponsable: m.institucionResponsable,
+            estado: 'PENDIENTE',
+          }));
+        return [...prev, ...nuevas];
+      });
+    }
+    setFeedback({
+      tipo: 'success',
+      texto: 'Borrador sincronizado desde Sección 8 de Fase 1B (destinatarios, anexos y medidas faltantes). Pulse "Guardar Borrador" para persistir.',
+    });
+  };
 
   const handleAgregarAccion = () => {
     if (!id) return;
@@ -215,6 +273,7 @@ export default function TomaDecisionesSRS() {
       oficio,
       acciones,
       usuario: userEmail || 'Coordinador SRS',
+      requiereFase1B: fase1bActiva,
     });
     setSaving(false);
 
@@ -253,43 +312,22 @@ export default function TomaDecisionesSRS() {
           <Button variant="outlined" color="secondary" startIcon={<PrintIcon />} onClick={() => handlePrint()}>
             Imprimir Oficio para Firma UVS
           </Button>
+          {canEditRedaccion && compuerta1B?.borradorSecc8 && (
+            <Button
+              variant="outlined"
+              color="info"
+              startIcon={<SyncIcon />}
+              onClick={handleSincronizarDesdeSeccion8}
+            >
+              Sincronizar desde Sección 8
+            </Button>
+          )}
           {canEditRedaccion && (
             <Button variant="outlined" startIcon={<SaveIcon />} onClick={handleGuardarBorrador} disabled={saving}>
               {saving ? 'Guardando...' : 'Guardar Borrador'}
             </Button>
           )}
-          {!oficio.cerradoFase7 && (
-          <Paper variant="outlined" sx={{ p: 2, mb: 2.5, bgcolor: '#f8fafc' }}>
-            <Typography variant="subtitle2" sx={{ fontWeight: 'bold', mb: 1 }}>
-              Checklist de Requisitos para Remitir a Fase 8 (Paso 7.2 — Coordinador SRS):
-            </Typography>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
-              <Chip
-                size="small"
-                icon={acciones.length > 0 ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
-                color={acciones.length > 0 ? 'success' : 'warning'}
-                variant={acciones.length > 0 ? 'filled' : 'outlined'}
-                label="1. Al menos 1 acción con referente"
-              />
-              <Chip
-                size="small"
-                icon={oficio.archivoFirmadoNombre ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
-                color={oficio.archivoFirmadoNombre ? 'success' : 'warning'}
-                variant={oficio.archivoFirmadoNombre ? 'filled' : 'outlined'}
-                label="2. Oficio escaneado firmado por UVS"
-              />
-              <Chip
-                size="small"
-                icon={oficio.acuerdosReunion.trim().length > 0 ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
-                color={oficio.acuerdosReunion.trim().length > 0 ? 'success' : 'warning'}
-                variant={oficio.acuerdosReunion.trim().length > 0 ? 'filled' : 'outlined'}
-                label="3. Notas y acuerdos con referentes"
-              />
-            </Stack>
-          </Paper>
-        )}
-
-        {canValidateActions && (
+          {canValidateActions && (
             <Button
               variant="outlined"
               color="error"
@@ -308,6 +346,16 @@ export default function TomaDecisionesSRS() {
         </Alert>
       )}
 
+      <TaskHeaderBanner
+        caseId={id || ''}
+        rolResponsable={canValidateActions ? 'Secretariado Coordinador SRS' : 'Secretariado Analista SRS'}
+        plazoLabel={oficio.cerradoFase7 ? 'Oficio Remitido' : 'Fase 7: Oficio UVS'}
+        esMiTurno={!oficio.cerradoFase7 && (canValidateActions || canEditRedaccion)}
+        queHacer="Validar las medidas por referente, imprimir el oficio UVS para firma manual, subir el escaneo firmado y registrar acuerdos de reunión."
+        requisitos="Dictamen CONAFAV emitido (Fase 6) y Secciones 7–8 de Fase 1B completadas."
+        alCompletar="Las acciones requeridas se habilitan en Fase 8 para seguimiento por cada Referente ESAVI."
+      />
+
       <PostConafavStepper
         estadoFlujo={casoActual?.estadoFlujo || 'DICTAMINADO'}
         borradorOficioListo={acciones.length > 0}
@@ -322,6 +370,27 @@ export default function TomaDecisionesSRS() {
       {oficio.cerradoFase7 && (
         <Alert severity="success" sx={{ mb: 3 }}>
           <strong>Fase 7 Completada:</strong> El oficio fue firmado por Jefatura UVS, los acuerdos registrados y el caso remitido a Fase 8.
+        </Alert>
+      )}
+
+      {fase1bActiva && !compuerta1BCumplida && !oficio.cerradoFase7 && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 3 }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              variant="outlined"
+              onClick={() => navigate(`/caso/${id}?tab=fase1b`)}
+              sx={{ fontWeight: 'bold', whiteSpace: 'nowrap' }}
+            >
+              Ir a Informe Fase 1B
+            </Button>
+          }
+        >
+          <strong>Compuerta Fase 1B pendiente:</strong> Antes de remitir el Oficio UVS a Fase 8, el Coordinador Nacional SRS debe otorgar VoBo en{' '}
+          <strong>{faltantes1B.join(' y ')}</strong>.
         </Alert>
       )}
 
@@ -704,6 +773,15 @@ export default function TomaDecisionesSRS() {
                 variant={oficio.acuerdosReunion.trim().length > 0 ? 'filled' : 'outlined'}
                 label="3. Notas y acuerdos con referentes"
               />
+              {fase1bActiva && (
+                <Chip
+                  size="small"
+                  icon={compuerta1BCumplida ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
+                  color={compuerta1BCumplida ? 'success' : 'warning'}
+                  variant={compuerta1BCumplida ? 'filled' : 'outlined'}
+                  label="4. VoBo Fase 1B en Secc. 7 (CONAFAV) y Secc. 8 (Decisiones)"
+                />
+              )}
             </Stack>
           </Paper>
         )}
@@ -715,7 +793,13 @@ export default function TomaDecisionesSRS() {
               color="success"
               size="large"
               startIcon={<SendIcon />}
-              disabled={saving || acciones.length === 0 || !oficio.archivoFirmadoNombre || !oficio.acuerdosReunion.trim()}
+              disabled={
+                saving ||
+                acciones.length === 0 ||
+                !oficio.archivoFirmadoNombre ||
+                !oficio.acuerdosReunion.trim() ||
+                !compuerta1BCumplida
+              }
               onClick={handleCerrarFase7}
               sx={{ fontWeight: 'bold' }}
             >

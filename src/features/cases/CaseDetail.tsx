@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useEffect } from 'react';
 import dayjs from 'dayjs';
-import { Box, Paper, Typography, Grid, Stepper, Step, StepLabel, Button, Divider, Alert, Card, CardContent, Chip, Tooltip, Dialog, DialogTitle, DialogContent, DialogActions, Tabs, Tab, List, ListItem, ListItemAvatar, Avatar, ListItemText, TextField, MenuItem } from '@mui/material';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Box, Paper, Typography, Grid, Stepper, Step, StepLabel, Button, Divider, Alert, Card, CardContent, Chip, Tooltip, Dialog, DialogTitle, DialogContent, DialogActions, Tabs, Tab, List, ListItem, ListItemAvatar, Avatar, ListItemText, TextField, MenuItem, Stack } from '@mui/material';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useCasesStore } from '../../store/useCasesStore';
 import { listarArchivosCaso } from '../../services/firebaseService';
@@ -27,6 +27,9 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import { getWorkflowMeta, esTurnoDelUsuario } from '../../config/workflowConfig';
 import { getPermisosSRS } from '../../utils/srsPermissions';
 import { calcularSLAsPOE } from '../../utils/slaCalculator';
+import { evaluarParticipacionUsuario } from '../../utils/taskEngine';
+import { CarrilesParalelosPanel } from '../cases/CarrilesParalelosPanel';
+import { PhaseAccordion, type EstadoAcordeonFase } from '../../components/common/PhaseAccordion';
 import type { FaseOrigenCierreDirecto } from '../../types/fases789';
 
 const fasesConfig = [
@@ -90,10 +93,11 @@ function ReadOnlyField({ label, value }: { label: string, value: string }) {
 export default function CaseDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { currentRole, userSubRoleSRS, userEmail } = useAuthStore();
 
   // --- CONEXIÓN AL STORE CENTRAL ---
-  const { casos, devolverCaso, agendarReunionStore, avanzarCaso, guardarNotasCaso, actualizarArchivosCasoStore, consolidarInvestigacionERRStore } = useCasesStore();
+  const { casos, conglomerados, devolverCaso, agendarReunionStore, avanzarCaso, guardarNotasCaso, actualizarArchivosCasoStore, consolidarInvestigacionERRStore } = useCasesStore();
   const casoActual = casos.find(c => c.id === id);
 
   // --- ESTADOS PARA MODALES (Read-Only) ---
@@ -254,6 +258,25 @@ export default function CaseDetail() {
   };
   const faseActual = getActiveStepIndex(casoActual?.estadoFlujo || '');
 
+  const srsPerms = getPermisosSRS({
+    role: currentRole,
+    subRoleSRS: userSubRoleSRS,
+    userEmail,
+    equipoRegulatorio: casoActual?.equipoRegulatorio,
+  });
+  const isSecretariado = srsPerms.isSecretariado;
+  const isSecretariadoApoyo = srsPerms.isApoyo;
+  const isSecretariadoAnalista = srsPerms.isAnalista;
+  const isSecretariadoCoordinador = srsPerms.isCoordinador;
+
+  useEffect(() => {
+    const tabParam = (searchParams.get('tab') || '').toLowerCase();
+    if (tabParam === 'evidencias') setTabIndex(1);
+    else if (tabParam === 'historial') setTabIndex(2);
+    else if (tabParam === 'agenda') setTabIndex(3);
+    else if (tabParam === 'fase1b' && isSecretariado) setTabIndex(4);
+  }, [searchParams, isSecretariado]);
+
   if (!casoActual) {
     return (
       <Box sx={{ p: 4, textAlign: 'center', mt: 10 }}>
@@ -304,16 +327,6 @@ export default function CaseDetail() {
   const isInmunoLocal = currentRole === 'INMUNO_LOCAL';
   const isEpidemioLocal = currentRole === 'EPIDEMIO_LOCAL';
   const isEsaviInstitucional = String(currentRole).toUpperCase() === 'ESAVI_INSTITUCIONAL';
-  const srsPerms = getPermisosSRS({
-    role: currentRole,
-    subRoleSRS: userSubRoleSRS,
-    userEmail,
-    equipoRegulatorio: casoActual.equipoRegulatorio,
-  });
-  const isSecretariado = srsPerms.isSecretariado;
-  const isSecretariadoApoyo = srsPerms.isApoyo;
-  const isSecretariadoAnalista = srsPerms.isAnalista;
-  const isSecretariadoCoordinador = srsPerms.isCoordinador;
   const isComitée = String(currentRole).toUpperCase() === 'COMITE_EXTERNO';
   const isObserver = ['OBSERVADOR_EPIDEMIO', 'OBSERVADOR_INMUNO'].includes(currentRole as string);
 
@@ -408,9 +421,9 @@ export default function CaseDetail() {
           : 'El caso ha sido registrado primariamente. Se encuentra a la espera de que el Equipo Coordinador Institucional realice el triaje, oficialice el expediente y convoque a reunión.',
         siguientePaso: 'Oficializar el expediente y agendar la reunión de triaje en la tarjeta de Fase 2.',
         accionTexto: esMiTurno ? 'Oficializar y Agendar' : undefined,
-        accionFn: esMiTurno ? () => {
+        accionFn: esMiTurno ? async () => {
           if (casoActual.estadoFlujo === 'NUEVO') {
-            useCasesStore.getState().avanzarCaso(casoActual.id, 'EN_EVALUACION', 'Fase 2: Evaluación', 'El caso ha entrado en fase de evaluación y triaje.', 'Sin clasificar');
+            await useCasesStore.getState().avanzarCaso(casoActual.id, 'EN_EVALUACION', 'Fase 2: Evaluación', 'El caso ha entrado en fase de evaluación y triaje.', 'Sin clasificar');
           }
           abrirModalAgenda('Fase 2', 'Reunión de Evaluación y Triaje Inicial');
         } : undefined,
@@ -929,6 +942,69 @@ export default function CaseDetail() {
     };
   })();
 
+  const workflowMeta = getWorkflowMeta(casoActual.estadoFlujo);
+  const slasPOE = calcularSLAsPOE(casoActual);
+  const participacionUsuario = evaluarParticipacionUsuario(casoActual, {
+    role: currentRole,
+    subRoleSRS: userSubRoleSRS,
+    userEmail,
+  });
+
+  const estadoAcordeonFase1A: EstadoAcordeonFase =
+    workflowMeta.esFinalizado
+      ? 'COMPLETADA'
+      : workflowMeta.ordenFlujo <= 2
+        ? 'ACTIVA'
+        : 'COMPLETADA';
+
+  const estadoAcordeonFases2y3: EstadoAcordeonFase =
+    workflowMeta.esFinalizado
+      ? 'COMPLETADA'
+      : workflowMeta.faseNumero <= 3
+        ? 'ACTIVA'
+        : 'COMPLETADA';
+
+  const estadoAcordeonFase4: EstadoAcordeonFase =
+    workflowMeta.esFinalizado
+      ? 'COMPLETADA'
+      : casoActual.estadoFlujo === 'DEVUELTO_A_ERR'
+        ? 'OBSERVADA'
+        : casoActual.estadoFlujo === 'CONSOLIDADO_ERR' || workflowMeta.faseNumero > 4
+          ? 'COMPLETADA'
+          : workflowMeta.faseNumero === 4
+            ? 'ACTIVA'
+            : 'BLOQUEADA';
+
+  const estadoAcordeonFase5: EstadoAcordeonFase =
+    workflowMeta.esFinalizado
+      ? 'COMPLETADA'
+      : casoActual.estadoFlujo === 'DEVUELTO_A_INSTITUCIONAL'
+        ? 'OBSERVADA'
+        : casoActual.estadoFlujo === 'CONSOLIDADO_ERR' ||
+            (workflowMeta.faseNumero === 5 && casoActual.estadoFlujo !== 'APROBADO_PARA_COMITE')
+          ? 'ACTIVA'
+          : casoActual.estadoFlujo === 'APROBADO_PARA_COMITE' || workflowMeta.faseNumero > 5
+            ? 'COMPLETADA'
+            : 'BLOQUEADA';
+
+  const estadoAcordeonFase6: EstadoAcordeonFase =
+    workflowMeta.esFinalizado
+      ? 'COMPLETADA'
+      : casoActual.estadoFlujo === 'APROBADO_PARA_COMITE' || casoActual.estadoFlujo === 'EN_EVALUACION_COMITE'
+        ? 'ACTIVA'
+        : workflowMeta.faseNumero >= 6
+          ? 'COMPLETADA'
+          : 'BLOQUEADA';
+
+  const estadoAcordeonFases789: EstadoAcordeonFase =
+    workflowMeta.esFinalizado
+      ? 'COMPLETADA'
+      : casoActual.estadoFlujo === 'CIERRE_OBSERVADO'
+        ? 'OBSERVADA'
+        : casoActual.estadoFlujo === 'DICTAMINADO' || workflowMeta.faseNumero >= 7
+          ? 'ACTIVA'
+          : 'BLOQUEADA';
+
   return (
     <Box sx={{ maxWidth: 1000, margin: 'auto', pb: 8 }}>
       <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/')} sx={{ mb: 2 }}>
@@ -1068,31 +1144,25 @@ export default function CaseDetail() {
         </Grid>
 
         {/* Tira compacta de Plazos Normativos POE */}
-        {(() => {
-          const slasPOE = calcularSLAsPOE(casoActual);
-          const items = [slasPOE.fase1y2, slasPOE.consolidacionERR, slasPOE.convocatoriaCierre, slasPOE.global14Dias];
-          return (
-            <Box sx={{ mt: 2.5, pt: 2, borderTop: '1px solid #eee', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 'bold', mr: 0.5 }}>
-                Plazos POE:
-              </Typography>
-              {items.map((item) => (
-                <Tooltip key={item.id} title={item.detalle}>
-                  <Chip
-                    size="small"
-                    label={item.etiqueta}
-                    color={item.color}
-                    variant={item.estado === 'COMPLETADO' ? 'filled' : 'outlined'}
-                    sx={{ fontWeight: item.id === 'global14Dias' ? 'bold' : 'medium' }}
-                  />
-                </Tooltip>
-              ))}
-            </Box>
-          );
-        })()}
+        <Box sx={{ mt: 2.5, pt: 2, borderTop: '1px solid #eee', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+          <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 'bold', mr: 0.5 }}>
+            Plazos POE:
+          </Typography>
+          {[slasPOE.fase1y2, slasPOE.consolidacionERR, slasPOE.convocatoriaCierre, slasPOE.global14Dias].map((item) => (
+            <Tooltip key={item.id} title={item.detalle}>
+              <Chip
+                size="small"
+                label={item.etiqueta}
+                color={item.color}
+                variant={item.estado === 'COMPLETADO' ? 'filled' : 'outlined'}
+                sx={{ fontWeight: item.id === 'global14Dias' ? 'bold' : 'medium' }}
+              />
+            </Tooltip>
+          ))}
+        </Box>
       </Paper>
 
-      {/* ================= GUÍA CONTEXTUAL DE ROLES ("MI TURNO DE ACTUACIÓN") ================= */}
+      {/* ================= GUÍA CONTEXTUAL DE ROLES ("QUIÉN TIENE LA PELOTA") ================= */}
       <Paper
         elevation={2}
         sx={{
@@ -1106,7 +1176,7 @@ export default function CaseDetail() {
       >
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, justifyContent: 'space-between', alignItems: { xs: 'flex-start', md: 'center' }, gap: 2 }}>
           <Box sx={{ flex: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 0.5, flexWrap: 'wrap' }}>
               <Chip
                 label={guiaTurno.esFinalizado ? "Expediente Concluido" : guiaTurno.esMiTurno ? "Tu Turno de Actuación" : "En Espera de Otro Rol"}
                 color={guiaTurno.esFinalizado ? "default" : guiaTurno.esMiTurno ? "success" : "warning"}
@@ -1120,12 +1190,59 @@ export default function CaseDetail() {
             <Typography variant="h6" sx={{ fontWeight: 'bold', color: guiaTurno.esMiTurno ? 'success.dark' : 'text.primary', mb: 0.5 }}>
               {guiaTurno.titulo}
             </Typography>
-            <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1.5 }}>
               {guiaTurno.mensaje}
             </Typography>
-            <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.primary', display: 'block' }}>
-              Próximo paso requerido: {guiaTurno.siguientePaso}
-            </Typography>
+
+            {/* Banda estructurada de 4 datos: Etapa, Responsable, Plazo, Siguiente acción */}
+            <Grid container spacing={1.5} sx={{ p: 1.5, bgcolor: 'rgba(255,255,255,0.75)', borderRadius: 1.5, border: '1px solid', borderColor: 'divider' }}>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontWeight: 'bold' }}>
+                  Etapa actual
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {workflowMeta.faseLabel}
+                </Typography>
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontWeight: 'bold' }}>
+                  Responsable actual
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {participacionUsuario.responsableActual}
+                </Typography>
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontWeight: 'bold' }}>
+                  Plazo global POE
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {slasPOE.global14Dias.etiqueta}
+                </Typography>
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+                <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', fontWeight: 'bold' }}>
+                  Siguiente acción
+                </Typography>
+                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  {guiaTurno.siguientePaso}
+                </Typography>
+              </Grid>
+            </Grid>
+
+            {participacionUsuario.ultimoHandoff && (
+              <Stack direction="row" spacing={1} sx={{ mt: 1.25, alignItems: 'center', flexWrap: 'wrap' }} useFlexGap>
+                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                  <Box component="span" sx={{ fontWeight: 'bold', color: 'text.primary' }}>
+                    Último movimiento:{' '}
+                  </Box>
+                  {participacionUsuario.ultimoHandoff.usuario}
+                  {participacionUsuario.ultimoHandoff.rol ? ` (${participacionUsuario.ultimoHandoff.rol})` : ''}
+                  {' — '}“{participacionUsuario.ultimoHandoff.accion}”
+                  {participacionUsuario.ultimoHandoff.fecha ? ` · ${participacionUsuario.ultimoHandoff.fecha}` : ''}
+                </Typography>
+              </Stack>
+            )}
           </Box>
 
           {guiaTurno.accionTexto && guiaTurno.accionFn && (
@@ -1237,8 +1354,27 @@ export default function CaseDetail() {
       {/* TAB 0: GESTIÓN DEL EXPEDIENTE */}
       {tabIndex === 0 && (
         <Box>
+          <CarrilesParalelosPanel
+            caso={casoActual}
+            conglomerados={conglomerados}
+            isSecretariado={isSecretariado}
+            isSecretariadoApoyo={isSecretariadoApoyo}
+            esRiesgoAlto={esRiesgoAlto}
+            esFinalizado={guiaTurno.esFinalizado}
+            onAbrirAnexoII={() => navigate(`/anexo-ii/${id}`)}
+            onAbrirFase1B={() => setTabIndex(4)}
+            onActivarFase1B={() => setOpenActivarFase1B(true)}
+            onAbrirSitRep={() => navigate(`/sitrep/${id}`)}
+          />
+
           {/* TARJETA 0: INFORMACIÓN GENERAL (Fase 1) */}
-          <Card elevation={2} sx={{ mb: 4, borderRadius: 2 }}>
+          <PhaseAccordion
+            titulo="Fase 1A: Información General del Caso"
+            subtitulo="Notificación inicial, Anexo II (HER-01) y activación del carril regulatorio"
+            estado={estadoAcordeonFase1A}
+            responsableLabel="Notificador Local / ESAVI Inst."
+          >
+          <Card elevation={0} variant="outlined" sx={{ borderRadius: 1 }}>
             <CardContent sx={{ p: 0 }}>
               <Box sx={{ bgcolor: '#f4f6f8', p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e0e0e0' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1291,9 +1427,16 @@ export default function CaseDetail() {
               </Box>
             </CardContent>
           </Card>
+          </PhaseAccordion>
 
           {/* TARJETA 1: JEFATURAS (Fase 2 y 3) */}
-          <Card elevation={2} sx={{ mb: 4, borderRadius: 2 }}>
+          <PhaseAccordion
+            titulo="Fases 2 y 3: Evaluación y Asignación de Equipo"
+            subtitulo="Oficialización, acuerdos iniciales, Matriz de Riesgo y designación ERR"
+            estado={estadoAcordeonFases2y3}
+            responsableLabel="Equipo Coordinador Institucional"
+          >
+          <Card elevation={0} variant="outlined" sx={{ borderRadius: 1 }}>
             <CardContent sx={{ p: 0 }}>
               <Box sx={{ bgcolor: '#f4f6f8', p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e0e0e0' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1307,10 +1450,10 @@ export default function CaseDetail() {
                   title="Oficialización del Expediente"
                   chipStatus={(casoActual.estadoFlujo !== 'NUEVO' && tieneReunionFase2) ? 'Completado' : 'Pendiente'}
                   btnText={casoActual.estadoFlujo !== 'NUEVO' && !tieneReunionFase2 ? "Agendar Reunión (Faltante)" : "Oficializar y Agendar Reunión"}
-                  onClick={() => {
+                  onClick={async () => {
                     // Update the state to EN_EVALUACION first!
                     if (casoActual.estadoFlujo === 'NUEVO') {
-                      useCasesStore.getState().avanzarCaso(casoActual.id, 'EN_EVALUACION', 'Fase 2: Evaluación', 'El caso ha entrado en fase de evaluación y triaje.', 'Sin clasificar');
+                      await useCasesStore.getState().avanzarCaso(casoActual.id, 'EN_EVALUACION', 'Fase 2: Evaluación', 'El caso ha entrado en fase de evaluación y triaje.', 'Sin clasificar');
                     }
                     abrirModalAgenda('Fase 2', 'Reunión de Evaluación y Triaje Inicial');
                   }}
@@ -1417,6 +1560,7 @@ export default function CaseDetail() {
               </Box>
             </CardContent>
           </Card>
+          </PhaseAccordion>
 
           {/* PANEL DE DEPURACIÃ“N FASE 4 */}
           {/* <div style={{ background: '#333', color: '#0f0', padding: '10px', marginBottom: '10px', fontFamily: 'monospace', fontSize: '12px' }}>
@@ -1430,7 +1574,14 @@ export default function CaseDetail() {
           </div> */}
 
           {/* TARJETA 2: TRABAJO DE CAMPO (Fase 4) */}
-          <Card elevation={2} sx={{ mb: 4, borderRadius: 2 }}>
+          <PhaseAccordion
+            titulo="Fase 4: Investigación de Campo (ERR)"
+            subtitulo="Reunión Pre-Fase 4, Anexos III, V, VI, VII, evidencias y consolidación Paso 15"
+            estado={estadoAcordeonFase4}
+            motivoBloqueo="Se habilita tras completar la Matriz de Riesgo (Fase 2) y asignar al Equipo ERR (Fase 3)."
+            responsableLabel="Equipo ERR Campo"
+          >
+          <Card elevation={0} variant="outlined" sx={{ borderRadius: 1 }}>
             <CardContent sx={{ p: 0 }}>
               <Box sx={{ bgcolor: '#f4f6f8', p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e0e0e0' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1487,13 +1638,10 @@ export default function CaseDetail() {
                           disabled={(isObserver || isComitée) || !tieneReunionFase3 || !f2Completado}
                         />
                         {!tieneReunionFase3 && (
-                          <Box sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                            <Typography variant="caption" color="error">Debe programar la reunión Pre-Fase 4 (Fase 3) en el botón superior o pestaña "Agenda" antes de redactar los acuerdos.</Typography>
-                            {canAgendarPreFase4 && (
-                              <Button size="small" variant="outlined" color="primary" onClick={() => abrirModalAgenda('Fase 3', 'Reunión de Inducción Pre-Fase 4')}>
-                                Agendar Reunión Pre-Fase 4
-                              </Button>
-                            )}
+                          <Box sx={{ mt: 1 }}>
+                            <Typography variant="caption" color="error">
+                              Debe programar la reunión Pre-Fase 4 en el botón superior o en la pestaña "Agenda y Reuniones" antes de redactar los acuerdos.
+                            </Typography>
                           </Box>
                         )}
                         {tieneReunionFase3 && !f2Completado && <Typography variant="caption" color="error">Debe llenar la Matriz de Riesgo antes de redactar los acuerdos.</Typography>}
@@ -1699,9 +1847,17 @@ export default function CaseDetail() {
               </Box>
             </CardContent>
           </Card>
+          </PhaseAccordion>
 
           {/* TARJETA 2.5: CONTROL DE CALIDAD (Fase 5) */}
-          <Card elevation={2} sx={{ mb: 4, borderRadius: 2 }}>
+          <PhaseAccordion
+            titulo="Fase 5: Control de Calidad, Reunión de Cierre y Elegibilidad"
+            subtitulo="Auditoría 5.1A, Reunión de Cierre 7 Puntos (5.1B), Anexo VIII y Elegibilidad SRS (5.2)"
+            estado={estadoAcordeonFase5}
+            motivoBloqueo="Disponible cuando el Líder ERR consolide las evidencias de campo (Paso 15)."
+            responsableLabel="Eq. Coordinador (5.1) / Secretariado (5.2)"
+          >
+          <Card elevation={0} variant="outlined" sx={{ borderRadius: 1 }}>
             <CardContent sx={{ p: 0 }}>
               <Box sx={{ bgcolor: '#f4f6f8', p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e0e0e0' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1804,9 +1960,17 @@ export default function CaseDetail() {
               </Box>
             </CardContent>
           </Card>
+          </PhaseAccordion>
 
           {/* TARJETA 3: SECRETARIADO Y COMITÉ (Fases 5 y 6) */}
-          <Card elevation={2} sx={{ borderRadius: 2 }}>
+          <PhaseAccordion
+            titulo="Fase 6: Evaluación CONAFAV y Dictamen Técnico"
+            subtitulo="Convocatoria al Comité Nacional, emisión de Acta de Causalidad e Informe VIII"
+            estado={estadoAcordeonFase6}
+            motivoBloqueo="Disponible al aprobar la Auditoría de Secretariado (Fase 5.2)."
+            responsableLabel="CONAFAV / Secretariado SRS"
+          >
+          <Card elevation={0} variant="outlined" sx={{ borderRadius: 1 }}>
             <CardContent sx={{ p: 0 }}>
               <Box sx={{ bgcolor: '#f4f6f8', p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #e0e0e0' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1906,9 +2070,17 @@ export default function CaseDetail() {
 
             </CardContent>
           </Card>
+          </PhaseAccordion>
 
           {/* TARJETA 4: FASES 7, 8 Y 9 (TOMA DECISIONES SRS, SEGUIMIENTO Y VALIDACIÓN CIERRE) */}
-          <Card elevation={2} sx={{ mt: 4, borderRadius: 2 }}>
+          <PhaseAccordion
+            titulo="Fases 7, 8 y 9: Toma de Decisiones SRS, Seguimiento y Cierre"
+            subtitulo="Oficio UVS con medidas, informes de cumplimiento por referentes y validación final SRS"
+            estado={estadoAcordeonFases789}
+            motivoBloqueo="Disponible al emitirse el Dictamen de Causalidad CONAFAV (Fase 6) o mediante Cierre Directo."
+            responsableLabel="Secretariado SRS / Referentes ESAVI"
+          >
+          <Card elevation={0} variant="outlined" sx={{ borderRadius: 1 }}>
             <CardContent sx={{ p: 0 }}>
               <Box sx={{ bgcolor: '#f4f6f8', p: 2, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1, borderBottom: '1px solid #e0e0e0' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -2004,6 +2176,7 @@ export default function CaseDetail() {
               </Box>
             </CardContent>
           </Card>
+          </PhaseAccordion>
         </Box>
       )}
 
@@ -2375,8 +2548,8 @@ export default function CaseDetail() {
         <DialogActions sx={{ p: 2, bgcolor: '#f5f5f5' }}>
           <Button onClick={() => setOpenEnvioComitéeModal(false)} variant="outlined">Cancelar</Button>
           <Button
-            onClick={() => {
-              avanzarCaso(casoActual.id, 'EN_EVALUACION_COMITE', 'Fase 6: Evaluación de Comité', 'Caso agendado y enviado al Comité Externo.');
+            onClick={async () => {
+              await avanzarCaso(casoActual.id, 'EN_EVALUACION_COMITE', 'Fase 6: Evaluación de Comité', 'Caso agendado y enviado al Comité Externo.');
               setOpenEnvioComitéeModal(false);
               navigate('/');
             }}

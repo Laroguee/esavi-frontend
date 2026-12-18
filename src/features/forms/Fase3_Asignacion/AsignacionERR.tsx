@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useForm, Controller } from 'react-hook-form';
-import { Autocomplete, Box, Paper, Typography, Grid, TextField, Button, MenuItem, Divider, Alert, Checkbox, FormControlLabel, Chip } from '@mui/material';
+import { Autocomplete, Box, Paper, Typography, Grid, TextField, Button, MenuItem, Divider, Alert, Checkbox, FormControlLabel, Chip, LinearProgress } from '@mui/material';
 import GroupAddIcon from '@mui/icons-material/GroupAdd';
 import SaveIcon from '@mui/icons-material/Save';
 import AddIcon from '@mui/icons-material/Add';
@@ -22,6 +22,7 @@ export default function AsignacionERR() {
   const casoActual = useCasesStore(state => state.casos.find(c => c.id === id));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [usuariosBD, setUsuariosBD] = useState<MockUser[]>([]);
+  const [loadingUsuarios, setLoadingUsuarios] = useState(true);
 
   // Estado local para apoyos (Casos Críticos)
   const [apoyoManualNombre, setApoyoManualNombre] = useState('');
@@ -53,15 +54,20 @@ export default function AsignacionERR() {
   };
 
   useEffect(() => {
-    listarUsuarios().then(res => {
-      if(res.success) {
-        const normalized = (res.data as any[]).map(u => ({
-          ...u,
-          establecimiento: normalizeEstablecimiento(u.establecimiento)
-        }));
-        setUsuariosBD(normalized);
-      }
-    });
+    setLoadingUsuarios(true);
+    listarUsuarios()
+      .then(res => {
+        if (res.success) {
+          const normalized = (res.data as any[]).map(u => ({
+            ...u,
+            establecimiento: normalizeEstablecimiento(u.establecimiento)
+          }));
+          setUsuariosBD(normalized);
+        }
+      })
+      .finally(() => {
+        setLoadingUsuarios(false);
+      });
   }, []);
 
   const [chkReporte, setChkReporte] = useState(false);
@@ -278,7 +284,7 @@ export default function AsignacionERR() {
       }
 
       // Guardar en Store con la nueva firma
-      asignarMiembrosERR(id, nuevosMiembros, equipoERR, fechaAsignacion);
+      await asignarMiembrosERR(id, nuevosMiembros, equipoERR, fechaAsignacion);
 
       if (esRiesgoCritico) {
         await guardarEquipoCoordinadorNacionalStore(id, {
@@ -290,24 +296,43 @@ export default function AsignacionERR() {
         });
       }
 
-      // Notificar
+      // Notificar con rol_destino resuelto para que las bandejas por rol reciban la alerta
       if (import.meta.env.VITE_USE_API === 'true') {
-        nuevosMiembros.forEach(async (miembroEmail) => {
-          if (!casoActual?.miembrosERR?.includes(miembroEmail)) {
-            await crearNotificacion({
-              id_caso: id,
-              email_destino: miembroEmail,
-              texto: `Ha sido asignado al Equipo de Respuesta Rápida para la investigación del Caso ${id}.`
-            });
+        const resolverRolDestino = (miembroEmail: string): string => {
+          const emailLower = miembroEmail.toLowerCase().trim();
+          const encontrado = usuariosBD.find((u) => String(u.email || '').toLowerCase().trim() === emailLower);
+          if (encontrado?.role) return String(encontrado.role);
+          if (emailLower === String(equipoERR.idLocalClinico || '').toLowerCase().trim()) return 'ESAVI_LOCAL';
+          if (emailLower === String(equipoERR.idLocalInmuno || '').toLowerCase().trim()) return 'INMUNO_LOCAL';
+          if (emailLower === String(equipoERR.idLocalEpidemio || '').toLowerCase().trim()) return 'EPIDEMIO_LOCAL';
+          if (esRiesgoAlto) {
+            if (emailLower === String(data.inmuno_inst || '').toLowerCase().trim()) return 'INMUNO_INSTITUCIONAL';
+            if (emailLower === String(data.epidemio_inst || '').toLowerCase().trim()) return 'EPIDEMIO_INSTITUCIONAL';
+            if (emailLower === String(data.secretariado_inst || '').toLowerCase().trim()) return 'SECRETARIADO';
           }
-        });
+          return 'ESAVI_INSTITUCIONAL';
+        };
+
+        const destinatariosNuevos = Array.from(new Set(nuevosMiembros)).filter(
+          (miembroEmail) => !casoActual?.miembrosERR?.includes(miembroEmail)
+        );
+        await Promise.all(
+          destinatariosNuevos.map((miembroEmail) =>
+            crearNotificacion({
+              id_caso: id,
+              rol_destino: resolverRolDestino(miembroEmail),
+              email_destino: miembroEmail,
+              texto: `Ha sido asignado al Equipo de Respuesta Rápida para la investigación del Caso ${id}.`,
+            })
+          )
+        );
       }
 
       if (casoActual?.estadoFlujo === 'ASIGNADO_A_ERR' || casoActual?.estadoFlujo === 'EN_EVALUACION') {
         const msg = esRiesgoAlto 
           ? `ERR Crítico asignado. Local: Clínico(${data.err_local_clinico || 'N/A'}), Inmuno(${data.err_local_inmuno || 'N/A'}), Epidemio(${data.err_local_epidemio || 'N/A'}). Inst: Esavi(${data.esavi_inst}), Epidemio(${data.epidemio_inst}), Inmuno(${data.inmuno_inst}).`
           : `Equipo ERR asignado. Clínico(${data.farmacovigilancia}), Inmuno(${data.inmunizaciones}), Epidemio(${data.epidemiologia}).`;
-        avanzarCaso(id, 'EN_INVESTIGACION', 'Fase 4: Investigación', msg);
+        await avanzarCaso(id, 'EN_INVESTIGACION', 'Fase 4: Investigación', msg);
       } else {
         const msg = `Se ha actualizado la asignación del ERR.`;
         await useCasesStore.getState().agregarLogStore(id, msg);
@@ -466,6 +491,14 @@ export default function AsignacionERR() {
       )}
 
       <Paper variant="outlined" sx={{ p: 4, borderColor: '#e0e0e0', borderTop: '4px solid', borderTopColor: esRiesgoAlto ? 'error.main' : 'primary.main' }}>
+        {loadingUsuarios && (
+          <Box sx={{ mb: 2 }}>
+            <LinearProgress sx={{ mb: 0.75 }} />
+            <Typography variant="caption" color="text.secondary">
+              Cargando catálogo de personal...
+            </Typography>
+          </Box>
+        )}
         <Typography variant="h6" color={esRiesgoAlto ? "error" : "primary"} gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1, fontWeight: 'bold' }}>
           <GroupAddIcon /> {esRiesgoAlto ? 'Conformación de ERR (Modo Crítico Nacional)' : 'Selección de Personal Investigador Local'}
         </Typography>
@@ -740,8 +773,8 @@ export default function AsignacionERR() {
                     <Controller name="farmacovigilancia" control={control} render={({ field }) => {
                       const options = usuariosBD.filter(u => String(u.role).includes('ESAVI') && u.establecimiento === valores.inst_farmacovigilancia);
                       return (
-                        <TextField {...field} select fullWidth size="small" label="Seleccione Referente Clínico" required disabled={!valores.inst_farmacovigilancia}>
-                          {options.map((p) => (<MenuItem key={p.email} value={p.email}>{p.name}</MenuItem>))}
+                        <TextField {...field} select fullWidth size="small" label="Seleccione Referente Clínico" required disabled={loadingUsuarios || !valores.inst_farmacovigilancia}>
+                          {options.map((p) => (<MenuItem key={p.email} value={p.email}>{p.name} ({p.email})</MenuItem>))}
                         </TextField>
                       );
                     }}/>
@@ -763,8 +796,8 @@ export default function AsignacionERR() {
                     <Controller name="inmunizaciones" control={control} render={({ field }) => {
                       const options = usuariosBD.filter(u => String(u.role).includes('INMUNO') && u.establecimiento === valores.inst_inmunizaciones);
                       return (
-                        <TextField {...field} select fullWidth size="small" label="Seleccione Referente de Inmunizaciones" required disabled={!valores.inst_inmunizaciones}>
-                          {options.map((p) => (<MenuItem key={p.email} value={p.email}>{p.name}</MenuItem>))}
+                        <TextField {...field} select fullWidth size="small" label="Seleccione Referente de Inmunizaciones" required disabled={loadingUsuarios || !valores.inst_inmunizaciones}>
+                          {options.map((p) => (<MenuItem key={p.email} value={p.email}>{p.name} ({p.email})</MenuItem>))}
                         </TextField>
                       );
                     }}/>
@@ -786,8 +819,8 @@ export default function AsignacionERR() {
                     <Controller name="epidemiologia" control={control} render={({ field }) => {
                       const options = usuariosBD.filter(u => String(u.role).includes('EPIDEMIO') && u.establecimiento === valores.inst_epidemiologia);
                       return (
-                        <TextField {...field} select fullWidth size="small" label="Seleccione Referente Epidemiológico" required disabled={!valores.inst_epidemiologia}>
-                          {options.map((p) => (<MenuItem key={p.email} value={p.email}>{p.name}</MenuItem>))}
+                        <TextField {...field} select fullWidth size="small" label="Seleccione Referente Epidemiológico" required disabled={loadingUsuarios || !valores.inst_epidemiologia}>
+                          {options.map((p) => (<MenuItem key={p.email} value={p.email}>{p.name} ({p.email})</MenuItem>))}
                         </TextField>
                       );
                     }}/>
